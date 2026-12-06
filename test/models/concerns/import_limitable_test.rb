@@ -74,6 +74,35 @@ class ImportLimitableTest < ActiveSupport::TestCase
     assert_equal 0, @user.remaining_imports
   end
 
+  test "within_import_limit yields under the limit" do
+    recipe = @user.within_import_limit { @cookbook.recipes.create!(name: "New", user: @user) }
+
+    assert_equal "New", recipe.name
+  end
+
+  test "within_import_limit raises at the limit and says when the allowance resets" do
+    travel_to Time.zone.local(2026, 11, 29, 12) do
+      create_import_events_up_to_limit(@user)
+      error = assert_raises(ImportLimitable::LimitReached) do
+        @user.within_import_limit { flunk "must not run at the limit" }
+      end
+
+      assert_equal 15, error.limit
+      assert_equal Date.new(2026, 12, 1), error.resets_on
+    end
+  end
+
+  test "within_import_limit returns an existing record at the limit without using a slot" do
+    create_import_events_up_to_limit(@user)
+    existing = @cookbook.recipes.last
+
+    result = assert_no_difference -> { @user.monthly_import_count } do
+      @user.within_import_limit(existing: -> { existing }) { flunk "must not create" }
+    end
+
+    assert_equal existing, result
+  end
+
   private
 
   def create_import_events_up_to_limit(user)

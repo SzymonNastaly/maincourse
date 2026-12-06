@@ -5,30 +5,10 @@ class RecipesHelperTest < ActionView::TestCase
 
   # --- format_quantity -----------------------------------------------------
 
-  test "formats an amount with a unit" do
-    assert_equal "200 g", format_quantity(build_ingredient(amount: 200, unit: "g"))
-  end
+  test "formats an ingredient's quantity in the requested locale" do
+    ingredient = build_ingredient(amount: 1.5, unit: "EL")
 
-  test "formats a fractional amount as a glyph" do
-    assert_equal "½ tsp", format_quantity(build_ingredient(amount: 0.5, unit: "tsp"))
-  end
-
-  test "formats a range" do
-    assert_equal "2–3", format_quantity(build_ingredient(amount: 2, amount_max: 3))
-    assert_equal "200–250 g", format_quantity(build_ingredient(amount: 200, amount_max: 250, unit: "g"))
-  end
-
-  test "formats a unit with no amount" do
-    assert_equal "pinch", format_quantity(build_ingredient(unit: "pinch"))
-  end
-
-  test "formats nothing when there is nothing" do
-    assert_equal "", format_quantity(build_ingredient)
-  end
-
-  test "drops trailing zeros" do
-    assert_equal "1.5", format_amount(BigDecimal("1.50"))
-    assert_equal "2", format_amount(BigDecimal("2.00"))
+    assert_equal "1,5 EL", format_quantity(ingredient, locale: :de)
   end
 
   # --- format_duration -----------------------------------------------------

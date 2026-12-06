@@ -137,7 +137,7 @@
   <% if @recipe.ingredients.any? %>
     <%= render "recipes/add_to_list_dialog",
                recipe: @recipe,
-               ingredients: @ingredients,
+               entries: ShoppingList::RecipeItems.for(@recipe),
                oldest_shopping_list_item_created_at: @shopping_list_oldest_created_at %>
   <% end %>
 </div>

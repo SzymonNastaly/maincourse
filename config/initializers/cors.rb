@@ -17,4 +17,15 @@ Rails.application.config.middleware.insert_before 0, Rack::Cors do
       headers: :any,
       methods: [ :get, :post, :put, :patch, :delete, :options ]
   end
+
+  # Browser-based MCP clients such as MCP Inspector. These endpoints take a
+  # bearer token or nothing, never a cookie. /oauth/authorize is a page the
+  # user visits and stays off this list.
+  allow do
+    origins "*"
+
+    %w[/mcp /oauth/token /oauth/register /oauth/revoke /.well-known/*].each do |path|
+      resource path, headers: :any, methods: [ :get, :post, :options ], expose: [ "WWW-Authenticate" ]
+    end
+  end
 end

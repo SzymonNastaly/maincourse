@@ -83,7 +83,7 @@ export default class extends Controller {
     return this.#decimal(factor, this.localeValue)
   }
 
-  // Mirrors RecipesHelper#format_amount so server and client render alike.
+  // Mirrors Ingredient#quantity_text so server and client render alike.
   #formatNumber(value, locale) {
     const rounded = Math.round(value * 100) / 100
     const fraction = this.#unicodeFraction(rounded)

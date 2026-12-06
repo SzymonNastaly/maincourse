@@ -1,6 +1,7 @@
 class Recipe < ApplicationRecord
   # Enums
   enum :import_status, { pending: 0, completed: 1, failed: 2 }
+  IMPORT_PLACEHOLDER_NAME = "Importing…"
   validates :import_error_code, inclusion: { in: ApiErrorContract::DEFINITIONS.fetch("imports").keys }, allow_nil: true
 
   # Associations
@@ -30,23 +31,35 @@ class Recipe < ApplicationRecord
   before_save :clear_instruction_timers, if: :will_save_change_to_instructions?
   after_commit :enqueue_timer_parse, on: %i[create update], if: :needs_timers?
 
+  # Raw ingredient lines replace the rows inside the save's transaction, and
+  # parsing is enqueued only once that transaction commits. nil leaves the rows.
+  attr_reader :ingredient_lines
+  after_save :write_ingredient_lines, unless: -> { ingredient_lines.nil? }
+  after_commit :enqueue_ingredient_parse, on: %i[create update], if: -> { @ingredient_lines_written }
+
   scope :needing_timers, -> {
     where("json_array_length(instructions) > 0")
       .where("timers_version IS NULL OR timers_version != ?", Llm::TimerInstructions::VERSION)
   }
 
-  # Replace the ingredient rows from an array of raw strings.
-  # Existing rows are wiped. `name` is left nil until ParseRecipeIngredientsJob
-  # fills structured fields; consumers should fall back to `raw` for display.
-  def replace_ingredients_from_strings(strings)
-    cleaned = Array(strings).map { |s| s.to_s.strip }.reject(&:blank?)
+  # Narrows the current scope to recipes whose name, steps or ingredient lines
+  # contain `query`, ignoring case and accents. Matches in Ruby because
+  # SearchFold has no SQL form shared by SQLite and Postgres, and one user's
+  # cookbooks are small enough to scan.
+  def self.search(query)
+    term = SearchFold.call(query.to_s.strip)
+    return all if term.blank?
 
-    transaction do
-      ingredients.destroy_all
-      cleaned.each_with_index do |raw, idx|
-        ingredients.create!(position: idx, raw: raw)
-      end
+    ingredients = Ingredient.where(recipe_id: select(:id)).pluck(:recipe_id, :raw).group_by(&:first)
+    ids = pluck(:id, :name, :instructions).filter_map do |id, name, instructions|
+      texts = [ name, *Array(instructions), *ingredients.fetch(id, []).map(&:last) ]
+      id if texts.any? { |text| SearchFold.call(text.to_s).include?(term) }
     end
+    where(id: ids)
+  end
+
+  def ingredient_lines=(lines)
+    @ingredient_lines = lines&.then { |list| Array(list).map { |line| line.to_s.strip }.compact_blank }
   end
 
   # Replace the ingredient rows from an array of structured hashes
@@ -166,6 +179,20 @@ class Recipe < ApplicationRecord
   end
 
   private
+
+  # `name` is left nil until ParseRecipeIngredientsJob fills the structured
+  # fields; consumers fall back to `raw` for display.
+  def write_ingredient_lines
+    ingredients.destroy_all
+    ingredient_lines.each_with_index { |raw, position| ingredients.create!(position:, raw:) }
+    @ingredient_lines = nil
+    @ingredient_lines_written = true
+  end
+
+  def enqueue_ingredient_parse
+    @ingredient_lines_written = false
+    ParseRecipeIngredientsJob.perform_later(id)
+  end
 
   def ensure_array_fields
     self.instructions ||= []

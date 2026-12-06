@@ -83,6 +83,9 @@
       <% end %>
     </div>
 
+    <%# ---- Connected apps -------------------------------------------------- %>
+    <%= render "settings/connected_apps", apps: ConnectedApp.for(@user), mcp_url: AuthorizationServer.mcp_resource %>
+
     <%# ---- Subscription ---------------------------------------------------- %>
     <div class="mb-2.5"><span class="mc-section-label"><%= t("web.subscription") %></span></div>
     <div class="mc-panel mb-[18px] md:mb-5">

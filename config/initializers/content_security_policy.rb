@@ -3,6 +3,11 @@
 # Define an application-wide content security policy.
 # See the Securing Rails Applications Guide for more information:
 # https://guides.rubyonrails.org/security.html#content-security-policy-header
+#
+# Before enabling a policy with `form-action`: the OAuth consent form posts to
+# /oauth/authorize and is redirected to the client (claude.ai, or a loopback
+# port for Claude Code). Chrome applies `form-action` to that redirect, so
+# `form-action 'self'` breaks every connection.
 
 Rails.application.configure do
   config.content_security_policy do |policy|

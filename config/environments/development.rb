@@ -8,6 +8,10 @@ Rails.application.configure do
     config.hosts << ENV["NGROK_HOST"]
   end
 
+  # The host the OAuth authorization server advertises (AuthorizationServer.issuer).
+  # Nothing else reads it outside production.
+  config.x.canonical_host = ENV["NGROK_HOST"].presence || "localhost:3000"
+
   # Make code changes take effect immediately without server restart.
   config.enable_reloading = true
 

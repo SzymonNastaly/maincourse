@@ -262,6 +262,30 @@ en:
     search_results_html:
       one: "%{number} result across %{names}"
       other: "%{number} results across %{names}"
+    oauth:
+      title: Connect an app
+      heading: "%{client} wants to access your MainCourse account"
+      client_name_hint: The app chose this name itself. Check where you will be sent before you allow it.
+      returns_to: After you decide, you go back to
+      permissions_heading: It will be able to
+      scopes:
+        recipes: read, save and change your recipes, and add items to your shopping lists
+      allow: Allow
+      error_heading: This connection could not be started
+      error_hint: Go back to the app you were connecting and try again.
+    connected_apps:
+      title: Connected apps
+      connect_claude: Connect to Claude
+      connect_hint: Save, find and change recipes and fill your shopping list from a chat with Claude.
+      copy: Copy
+      step_open: In Claude, open Settings, then Connectors, and choose Add custom connector.
+      step_paste: Paste this address and add the connector.
+      step_allow: Sign in to MainCourse if asked, then press Allow.
+      activity: Returns to %{host} · last active %{time} ago
+      none: No apps are connected.
+      disconnect: Disconnect
+      confirm_disconnect: Disconnect %{name}? It loses access to your account at once.
+      disconnected: The app is disconnected and can no longer reach your account.
     flash:
       type_delete: Type %{phrase} to confirm.
       account_deleted: Your account has been deleted.

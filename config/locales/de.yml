@@ -262,6 +262,30 @@ de:
     search_results_html:
       one: "%{number} Ergebnis in %{names}"
       other: "%{number} Ergebnisse in %{names}"
+    oauth:
+      title: App verbinden
+      heading: "%{client} möchte auf dein MainCourse-Konto zugreifen"
+      client_name_hint: Diesen Namen hat die App selbst angegeben. Prüfe, wohin du weitergeleitet wirst, bevor du zustimmst.
+      returns_to: Danach geht es zurück zu
+      permissions_heading: Die App darf
+      scopes:
+        recipes: deine Rezepte lesen, speichern und ändern sowie Einträge auf deine Einkaufslisten setzen
+      allow: Erlauben
+      error_heading: Die Verbindung konnte nicht gestartet werden
+      error_hint: Geh zurück zu der App, die du verbinden wolltest, und versuche es erneut.
+    connected_apps:
+      title: Verbundene Apps
+      connect_claude: Mit Claude verbinden
+      connect_hint: Speichere, finde und ändere Rezepte und fülle deine Einkaufsliste aus einem Chat mit Claude.
+      copy: Kopieren
+      step_open: Öffne in Claude die Einstellungen, dann Konnektoren, und füge einen benutzerdefinierten Konnektor hinzu.
+      step_paste: Füge diese Adresse ein und lege den Konnektor an.
+      step_allow: Melde dich bei MainCourse an, falls nötig, und tippe auf Erlauben.
+      activity: Zurück zu %{host} · zuletzt aktiv vor %{time}
+      none: Keine Apps verbunden.
+      disconnect: Trennen
+      confirm_disconnect: "%{name} trennen? Die App verliert sofort den Zugriff auf dein Konto."
+      disconnected: Die App ist getrennt und hat keinen Zugriff mehr auf dein Konto.
     flash:
       type_delete: Gib %{phrase} zur Bestätigung ein.
       account_deleted: Dein Konto wurde gelöscht.

@@ -72,6 +72,18 @@ Rails.application.routes.draw do
     as: :confirm_apple_account_creation
   get "auth/failure", to: "omniauth_callbacks#failure"
 
+  # OAuth 2.1 authorization server (docs/oauth-authorization-server.md). Unrelated
+  # to the social sign-in routes above.
+  use_doorkeeper do
+    controllers authorizations: "authorization_server/authorizations", tokens: "authorization_server/tokens"
+    skip_controllers :applications, :authorized_applications, :token_info
+  end
+  post "oauth/register", to: "authorization_server/registrations#create", as: :oauth_register
+  get ".well-known/oauth-authorization-server", to: "authorization_server/metadata#authorization_server"
+  get ".well-known/oauth-protected-resource(/mcp)", to: "authorization_server/metadata#protected_resource"
+  # Remote MCP server (docs/mcp-server.md). The transport answers GET with 405.
+  match "mcp", to: "mcp#handle", via: %i[get post delete]
+
   namespace :android do
     get "apple/sign_in", to: "apple_authentications#sign_in"
     get "apple/confirm_account_creation", to: "apple_authentications#confirm_account_creation"
@@ -118,6 +130,7 @@ Rails.application.routes.draw do
   post "invite/:token/reject", to: "invitations#reject", as: :reject_invite
 
   resource :settings, only: [ :edit, :update ]
+  resources :connected_apps, only: :destroy, path: "settings/connected_apps"
   resource :account, only: [ :show, :destroy ]
   get "pro", to: "pro#show", as: :pro
 

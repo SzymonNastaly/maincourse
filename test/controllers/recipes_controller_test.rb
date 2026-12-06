@@ -119,6 +119,30 @@ class RecipesControllerTest < ActionDispatch::IntegrationTest
     assert_select "[data-testid=servings-stepper]"
   end
 
+  test "the add-to-list dialog posts each ingredient's name and POSIX details, staples unticked" do
+    @recipe.update!(ingredient_lines: [ "1,5 EL Olivenöl", "Salz", "Pfeffer, frisch" ])
+    olive_oil, salt, pepper = @recipe.ingredients.reload
+    olive_oil.update!(name: "Olivenöl", amount: 1.5, unit: "EL", note: "extra vergine", canonical_name: "olive oil")
+    salt.update!(canonical_name: "salt")
+    pepper.update!(name: "Pfeffer", note: "frisch")
+
+    get recipe_path(@recipe), headers: { "Accept-Language" => "de" }
+
+    rows = css_select("#add-to-list [data-list-review-target=row]").map do |row|
+      [
+        row.at_css("input[name='items[][name]']")["value"],
+        row.at_css("input[name='items[][details]']")["value"],
+        row.at_css("[data-detail-preview]").text,
+        row.at_css("input[type=checkbox]").key?("checked")
+      ]
+    end
+    assert_equal [
+      [ "Olivenöl", "1.5 EL, extra vergine", "1,5 EL, extra vergine", true ],
+      [ "Salz", "", "", false ],
+      [ "Pfeffer", "frisch", "frisch", true ]
+    ], rows
+  end
+
   test "show cannot reach another user's recipe" do
     get recipe_path(recipes(:two))
 

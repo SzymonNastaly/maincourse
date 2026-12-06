@@ -1,6 +1,7 @@
 class RecipesController < ApplicationController
   before_action :require_cookbook
   before_action :set_recipe, only: %i[show edit update destroy move]
+  rescue_from ImportLimitable::LimitReached, with: :redirect_to_import_limit
 
   SORTS = {
     "recent" => { label: "web.sort_recent", order: { updated_at: :desc } },
@@ -48,11 +49,10 @@ class RecipesController < ApplicationController
   end
 
   def create
-    @recipe = current_cookbook.recipes.new(recipe_params.except(:ingredients))
+    @recipe = current_cookbook.recipes.new(recipe_params)
     @recipe.user = Current.user
 
     if @recipe.save
-      apply_ingredients(@recipe)
       redirect_to @recipe, notice: t("web.flash.recipe_saved")
     else
       render :new, status: :unprocessable_entity
@@ -63,8 +63,7 @@ class RecipesController < ApplicationController
   end
 
   def update
-    if @recipe.update(recipe_params.except(:ingredients))
-      apply_ingredients(@recipe)
+    if @recipe.update(recipe_params)
       redirect_to @recipe, notice: t("web.flash.recipe_updated")
     else
       render :edit, status: :unprocessable_entity
@@ -103,15 +102,10 @@ class RecipesController < ApplicationController
     url = params[:url].to_s.strip
     return redirect_to recipes_path, alert: t("web.flash.paste_link") if url.blank?
 
-    validation = RecipeImporters::UrlValidator.new(url).validate
-    return redirect_to recipes_path, alert: t("web.flash.invalid_import_url") unless validation.success?
-
-    started = start_import(source_type: "url", source_url: url) do |placeholder|
-      RecipeImportJob.perform_later(Current.user.id, placeholder.id, url)
-    end
-    return unless started
-
+    Recipes::Import.start(user: Current.user, cookbook: current_cookbook, url:)
     redirect_to recipes_path, notice: t("web.flash.importing")
+  rescue Recipes::Import::InvalidUrl
+    redirect_to recipes_path, alert: t("web.flash.invalid_import_url")
   end
 
   # POST /recipes/import_photo — an upload or a camera capture
@@ -121,20 +115,17 @@ class RecipesController < ApplicationController
       return redirect_to recipes_path, alert: error
     end
 
-    attached = false
-    started = start_import(source_type: "image") do |placeholder|
-      placeholder.import_image.attach(image)
-      if placeholder.import_image.attached? && placeholder.valid?
-        attached = true
-        RecipeImageExtractJob.perform_later(Current.user.id, placeholder.id)
-      else
-        RecipeImportEvent.where(recipe_id: placeholder.id).delete_all
-        placeholder.destroy
-      end
+    placeholder = Current.user.within_import_limit(source_type: "image") do
+      current_cookbook.recipes.create!(name: Recipe::IMPORT_PLACEHOLDER_NAME, import_status: :pending, user: Current.user)
     end
-    return unless started
-    return redirect_to recipes_path, alert: t("web.flash.image_must_be_image") unless attached
+    placeholder.import_image.attach(image)
+    unless placeholder.import_image.attached? && placeholder.valid?
+      RecipeImportEvent.where(recipe_id: placeholder.id).delete_all
+      placeholder.destroy
+      return redirect_to recipes_path, alert: t("web.flash.image_must_be_image")
+    end
 
+    RecipeImageExtractJob.perform_later(Current.user.id, placeholder.id)
     redirect_to recipes_path, notice: t("web.flash.reading_photo")
   end
 
@@ -157,31 +148,8 @@ class RecipesController < ApplicationController
     SORTS.fetch(params[:sort], SORTS.fetch(DEFAULT_SORT))
   end
 
-  # Mirrors the API: a pending placeholder created under a lock so the monthly
-  # limit cannot be raced, then a background job.
-  def start_import(source_type:, source_url: nil)
-    placeholder = Current.user.with_lock do
-      if Current.user.import_limit_reached?
-        nil
-      else
-        recipe = current_cookbook.recipes.create!(
-          name: "Importing…",
-          source_url: source_url,
-          import_status: :pending,
-          user: Current.user
-        )
-        Current.user.recipe_import_events.create!(recipe: recipe, source_type: source_type)
-        recipe
-      end
-    end
-
-    if placeholder.nil?
-      redirect_to pro_path, alert: t("web.flash.import_limit", count: User::FREE_MONTHLY_IMPORT_LIMIT)
-      return nil
-    end
-
-    yield placeholder
-    placeholder
+  def redirect_to_import_limit
+    redirect_to pro_path, alert: t("web.flash.import_limit", count: User::FREE_MONTHLY_IMPORT_LIMIT)
   end
 
   def validate_import_image(image)
@@ -200,14 +168,6 @@ class RecipesController < ApplicationController
     types = defined?(Recipe::ALLOWED_IMAGE_TYPES) ? Recipe::ALLOWED_IMAGE_TYPES : ALLOWED_IMAGE_TYPES
     types.include?(content_type.to_s.downcase)
   end
-
-  def apply_ingredients(recipe)
-    return unless recipe_params.key?(:ingredients)
-
-    recipe.replace_ingredients_from_strings(recipe_params[:ingredients])
-    ParseRecipeIngredientsJob.perform_later(recipe.id)
-  end
-
   def recipe_params
     @recipe_params ||= begin
       permitted = params.expect(
@@ -217,6 +177,7 @@ class RecipesController < ApplicationController
 
       permitted[:instructions] = Array(permitted[:instructions]).map { |s| s.to_s.strip }.reject(&:blank?) if permitted.key?(:instructions)
       permitted[:tag_ids] = Array(permitted[:tag_ids]).reject(&:blank?) if permitted.key?(:tag_ids)
+      permitted[:ingredient_lines] = permitted.delete(:ingredients) if permitted.key?(:ingredients)
 
       # Only permit actual uploaded files; drop untouched "" values (which Active Storage
       # treats as purge) and strings (which Active Storage treats as signed blob IDs).

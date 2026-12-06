@@ -4,8 +4,6 @@ require "time"
 module Api
   module V1
     class RecipesController < BaseController
-      class ImportLimitReachedError < StandardError; end
-
       ALLOWED_IMAGE_TYPES = %w[
         image/jpeg
         image/png
@@ -19,7 +17,7 @@ module Api
       before_action :check_import_limit!, only: [ :import, :import_with_content, :extract_from_text, :extract_from_image ]
       after_action :cleanup_old_failed_recipes, only: [ :index ]
 
-      rescue_from ImportLimitReachedError, with: :render_import_limit_reached
+      rescue_from ImportLimitable::LimitReached, with: :render_import_limit_reached
 
       def index
         recipes = current_cookbook.recipes.with_attached_cover_image.includes(:tags)
@@ -88,16 +86,10 @@ module Api
           return render_api_error "url_required", error: "URL is required", status: :unprocessable_entity
         end
 
-        validation = RecipeImporters::UrlValidator.new(url).validate
-        unless validation.success?
-          return render_api_error "invalid_import_url", error: validation.error, status: :unprocessable_entity
-        end
-
-        recipe = create_import_placeholder!(source_type: "url", source_url: url)
-
-        RecipeImportJob.perform_later(current_user.id, recipe.id, url)
-
+        recipe = Recipes::Import.start(user: current_user, cookbook: current_cookbook, url:)
         render json: { id: recipe.id, import_status: recipe.import_status }, status: :accepted
+      rescue Recipes::Import::InvalidUrl => error
+        render_api_error "invalid_import_url", error: error.message, status: :unprocessable_entity
       end
 
       def import_with_content
@@ -130,7 +122,9 @@ module Api
           return render_api_error "content_too_large", error: "Content is too large", status: :payload_too_large
         end
 
-        recipe = create_import_placeholder!(source_type: "content", source_url: url)
+        recipe = current_user.within_import_limit(source_type: "content") do
+          current_cookbook.recipes.create!(name: Recipe::IMPORT_PLACEHOLDER_NAME, source_url: url, import_status: :pending, user: current_user)
+        end
 
         RecipeContentImportJob.perform_later(
           current_user.id,
@@ -154,7 +148,9 @@ module Api
           return render_api_error "text_too_long", error: "Text too long (max 50,000 chars)", error_params: { count: 50_000 }, status: :unprocessable_entity
         end
 
-        recipe = create_import_placeholder!(source_type: "text")
+        recipe = current_user.within_import_limit(source_type: "text") do
+          current_cookbook.recipes.create!(name: Recipe::IMPORT_PLACEHOLDER_NAME, import_status: :pending, user: current_user)
+        end
 
         RecipeTextExtractJob.perform_later(current_user.id, recipe.id, text)
 
@@ -166,7 +162,9 @@ module Api
         validate_import_image(image)
         return if performed?
 
-        recipe = create_import_placeholder!(source_type: "image")
+        recipe = current_user.within_import_limit(source_type: "image") do
+          current_cookbook.recipes.create!(name: Recipe::IMPORT_PLACEHOLDER_NAME, import_status: :pending, user: current_user)
+        end
 
         recipe.import_image.attach(image)
         unless recipe.import_image.attached? && recipe.valid?
@@ -246,9 +244,7 @@ module Api
         permitted = params.permit(:name, :prep_time, :cook_time, :servings, :notes, :source_url, :favorite, :cookbook_id,
           :cover_image, ingredients: [], instructions: [])
 
-        if permitted[:ingredients].is_a?(Array)
-          permitted[:ingredients] = permitted[:ingredients].reject(&:blank?)
-        end
+        permitted[:ingredient_lines] = permitted.delete(:ingredients) if permitted.key?(:ingredients)
 
         if permitted[:instructions].is_a?(Array)
           permitted[:instructions] = permitted[:instructions].reject(&:blank?)
@@ -404,26 +400,6 @@ module Api
 
       def render_import_limit_reached
         render_api_error "import_limit_reached", error: "Monthly import limit reached", error_params: { count: User::FREE_MONTHLY_IMPORT_LIMIT }, limit: User::FREE_MONTHLY_IMPORT_LIMIT, status: :forbidden
-      end
-
-      def check_import_limit_locked!
-        return unless current_user.import_limit_reached?
-
-        raise ImportLimitReachedError
-      end
-
-      def create_import_placeholder!(source_type:, source_url: nil)
-        current_user.with_lock do
-          check_import_limit_locked!
-          recipe = current_cookbook.recipes.create!(
-            name: "Importing...",
-            source_url: source_url,
-            import_status: :pending,
-            user: current_user
-          )
-          current_user.recipe_import_events.create!(recipe: recipe, source_type: source_type)
-          recipe
-        end
       end
 
       def validate_import_image(image)

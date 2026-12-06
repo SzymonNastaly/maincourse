@@ -7,6 +7,10 @@ module ApplicationHelper
     keys = case controller.controller_path
     when "recipes" then %w[tag sort]
     when "searches" then %w[q]
+    # The consent screen is nothing without its request. These are the client's
+    # public authorization parameters; no code or token is among them.
+    when "authorization_server/authorizations"
+      %w[client_id redirect_uri response_type scope state code_challenge code_challenge_method resource]
     when "android/apple_authentications"
       %w[transaction_id] if @transaction.present? && %w[sign_in confirm_account_creation].include?(controller.action_name)
     end

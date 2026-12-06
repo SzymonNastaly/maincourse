@@ -50,7 +50,7 @@ class AvoSmokeTest < ActionDispatch::IntegrationTest
 
   test "recipe show renders ingredients as text, not object inspects" do
     recipe = recipes(:one)
-    recipe.replace_ingredients_from_strings([ "200g spaghetti", "2 eggs" ])
+    recipe.update!(ingredient_lines: [ "200g spaghetti", "2 eggs" ])
 
     get "/avo/resources/recipes/#{recipe.id}"
     assert_response :success

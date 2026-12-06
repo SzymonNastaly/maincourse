@@ -21,24 +21,23 @@
       </p>
 
       <div class="max-h-[46vh] overflow-y-auto px-5 py-3">
-         <% ingredients.each do |ingredient| %>
-           <% name = ingredient.name.presence || ingredient.raw %>
-           <% details = [ format_quantity(ingredient, locale: :en).presence, ingredient.note.presence ].compact.join(", ") %>
-           <% included = ShoppingList::Policy.default_included?(ingredient.canonical_name) %>
+         <% entries.each do |entry| %>
+           <% ingredient = entry.ingredient %>
+           <% included = !entry.staple %>
            <label class="flex cursor-pointer items-start gap-3 border-b border-line py-2.5 last:border-0"
                   data-list-review-target="row">
              <input type="checkbox" <%= "checked" if included %>
                    class="mt-0.5 size-4 shrink-0 accent-[var(--color-accent)]"
                    data-action="change->list-review#update"
-                    aria-label="<%= t("web.add_named_item", name: name) %>">
+                    aria-label="<%= t("web.add_named_item", name: entry.name) %>">
 
             <span class="min-w-0 grow">
-              <span class="block text-[13px] text-ink"><%= name %></span>
-              <span class="block text-[11px] font-light text-muted italic" data-detail-preview><%= [format_quantity(ingredient).presence, ingredient.note.presence].compact.join(", ") %></span>
+              <span class="block text-[13px] text-ink"><%= entry.name %></span>
+              <span class="block text-[11px] font-light text-muted italic" data-detail-preview><%= [ ingredient.quantity_text.presence, ingredient.note.presence ].compact.join(", ") %></span>
             </span>
 
-             <%= hidden_field_tag "items[][name]", name, id: nil, disabled: !included %>
-             <%= hidden_field_tag "items[][details]", details, id: nil,
+             <%= hidden_field_tag "items[][name]", entry.name, id: nil, disabled: !included %>
+             <%= hidden_field_tag "items[][details]", entry.details, id: nil,
                                   disabled: !included,
                                   data: {
                                    portion_scaler_target: "detail",
@@ -54,7 +53,7 @@
       <div class="flex items-center gap-2.5 border-t border-line px-5 py-4">
         <button type="button" class="mc-btn mc-btn-quiet" data-action="dialog#close"><%= t("web.cancel") %></button>
         <div class="grow"></div>
-        <% included_count = ingredients.count { |ingredient| ShoppingList::Policy.default_included?(ingredient.canonical_name) } %>
+        <% included_count = entries.count { |entry| !entry.staple } %>
         <button type="submit" class="mc-btn mc-btn-primary disabled:opacity-50"
                 <%= "disabled" if included_count.zero? %>
                 data-list-review-target="submit"

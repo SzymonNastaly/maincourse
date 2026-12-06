@@ -1,0 +1,53 @@
+<div class="mb-2.5"><span class="mc-section-label"><%= t("web.connected_apps.title") %></span></div>
+<div class="mc-panel mb-[18px] md:mb-5" data-testid="connected-apps">
+  <div class="p-[15px]">
+    <div class="flex items-center gap-3">
+      <span class="flex size-[30px] shrink-0 items-center justify-center rounded-card bg-sunken">
+        <%= icon "plug", size: 15, class: "text-body" %>
+      </span>
+      <span class="min-w-0 grow">
+        <span class="block text-[13.5px] font-medium tracking-[-0.15px]"><%= t("web.connected_apps.connect_claude") %></span>
+        <span class="mt-0.5 block text-[11.5px] leading-relaxed font-light text-muted"><%= t("web.connected_apps.connect_hint") %></span>
+      </span>
+    </div>
+
+    <div class="mt-3 flex items-center gap-2.5" data-controller="clipboard"
+         data-clipboard-copied-value="<%= t("web.copied") %>"
+         data-clipboard-failed-value="<%= t("web.copy_manually") %>"
+         data-clipboard-text-value="<%= mcp_url %>">
+      <div class="min-w-0 grow truncate rounded-card border border-hairline bg-sunken px-3 py-2 font-mono text-[11.5px] text-ink"
+           data-testid="mcp-url"><%= mcp_url %></div>
+      <button type="button" class="mc-btn mc-btn-outline px-3 py-2 text-[12px]" data-action="clipboard#copy">
+        <span data-clipboard-target="label"><%= t("web.connected_apps.copy") %></span>
+      </button>
+    </div>
+
+    <ol class="mt-3 list-decimal space-y-1 pl-[18px] text-[11.5px] leading-relaxed font-light text-body">
+      <li><%= t("web.connected_apps.step_open") %></li>
+      <li><%= t("web.connected_apps.step_paste") %></li>
+      <li><%= t("web.connected_apps.step_allow") %></li>
+    </ol>
+  </div>
+
+  <% apps.each do |app| %>
+    <div class="flex items-center gap-3 border-t border-line px-[15px] py-3" data-testid="connected-app">
+      <span class="flex size-[30px] shrink-0 items-center justify-center rounded-card bg-sunken">
+        <%= icon "app-window", size: 15, class: "text-body" %>
+      </span>
+      <span class="min-w-0 grow">
+        <span class="block truncate text-[13.5px] font-medium tracking-[-0.15px]"><%= app.name %></span>
+        <span class="mt-0.5 block text-[11.5px] font-light text-muted">
+          <%= t("web.connected_apps.activity", host: app.redirect_host, time: time_ago_in_words(app.last_active_at)) %>
+        </span>
+      </span>
+      <%= button_to t("web.connected_apps.disconnect"), connected_app_path(app.id), method: :delete,
+                    form_class: "shrink-0", class: "mc-btn mc-btn-outline px-3 py-1.5 text-[12px]",
+                    data: { turbo_confirm: t("web.connected_apps.confirm_disconnect", name: app.name),
+                            testid: "disconnect-app" } %>
+    </div>
+  <% end %>
+
+  <% if apps.empty? %>
+    <p class="border-t border-line px-[15px] py-3 text-[11.5px] font-light text-muted"><%= t("web.connected_apps.none") %></p>
+  <% end %>
+</div>

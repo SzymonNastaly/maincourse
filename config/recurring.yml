@@ -25,3 +25,6 @@ production:
   revoke_pending_apple_tokens:
     class: RevokeAppleTokensJob
     schedule: every hour at minute 35
+  prune_oauth_connections:
+    class: AuthorizationServer::PruneJob
+    schedule: every day at 4:20am

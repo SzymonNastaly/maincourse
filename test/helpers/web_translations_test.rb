@@ -39,7 +39,6 @@ class WebTranslationsTest < ActiveSupport::TestCase
     I18n.with_locale(:pl) do
       assert_equal "1,2–2,4 tbsp", helper.format_quantity(ingredient)
       assert_equal "1.2–2.4 tbsp", helper.format_quantity(ingredient, locale: :en)
-      assert_equal "½", helper.format_amount(0.5)
     end
   end
 

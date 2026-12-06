@@ -128,6 +128,8 @@ for Android checks; these run separately from the Rails `bin/ci` suite.
 
 `docs/` contains guides and reference documentation about how things work in this codebase. Check there first when working on a feature area.
 
+For the remote MCP server for Claude (`/mcp`, its tools, Settings > Connected apps), see `docs/mcp-server.md`.
+
 ## Task tracking
 
 Deferred work lives in GitHub Issues (`SzymonNastaly/maincourse`), not TODO
