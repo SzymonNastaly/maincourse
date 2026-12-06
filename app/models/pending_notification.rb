@@ -2,6 +2,7 @@ class PendingNotification < ApplicationRecord
   DEBOUNCE_WINDOW = 6.minutes
 
   CATEGORIES = %w[shopping_list meal_plan_activity].freeze
+  ALLOWED_EVENT_KINDS = %w[shopping_added entry_added vote other].freeze
 
   belongs_to :cookbook
   belongs_to :recipient, class_name: "User"
@@ -55,7 +56,7 @@ class PendingNotification < ApplicationRecord
           category: category
         )
 
-        record.payload = (record.payload || []) + events
+        record.payload = merged_payload(record.payload, events, category: category)
 
         should_schedule = record.delivery_scheduled_at.nil?
         record.delivery_scheduled_at = Time.current + DEBOUNCE_WINDOW if should_schedule
@@ -71,4 +72,55 @@ class PendingNotification < ApplicationRecord
       raise
     end
   end
+
+  # Extracts bounded per-kind counters from either the current compact hash format
+  # ({"counts" => {...}}) or a legacy array payload left in flight during deploy.
+  def self.counts_from_payload(payload, category:)
+    case payload
+    when Hash
+      counts_from_hash(payload)
+    when Array
+      counts_from_array(payload, category: category)
+    else
+      Hash.new(0)
+    end
+  end
+
+  def self.merged_payload(existing_payload, events, category:)
+    counts = counts_from_payload(existing_payload, category: category)
+    events.each do |event|
+      kind = event_kind_for(category, event.is_a?(Hash) ? event : {})
+      counts[kind] += 1
+    end
+    { "counts" => counts.to_h }
+  end
+  private_class_method :merged_payload
+
+  def self.counts_from_hash(payload)
+    raw_counts = payload["counts"].is_a?(Hash) ? payload["counts"] : {}
+    raw_counts.each_with_object(Hash.new(0)) do |(kind, count), acc|
+      value = count.to_i
+      next unless value.positive?
+
+      key = ALLOWED_EVENT_KINDS.include?(kind.to_s) ? kind.to_s : "other"
+      acc[key] += value
+    end
+  end
+  private_class_method :counts_from_hash
+
+  def self.counts_from_array(payload, category:)
+    payload.each_with_object(Hash.new(0)) do |event, acc|
+      kind = event_kind_for(category, event.is_a?(Hash) ? event : {})
+      acc[kind] += 1
+    end
+  end
+  private_class_method :counts_from_array
+
+  def self.event_kind_for(category, event)
+    raw_kind = event["kind"].to_s.presence
+    return raw_kind if ALLOWED_EVENT_KINDS.include?(raw_kind)
+
+    category.to_s == "shopping_list" ? "shopping_added" : "other"
+  end
+  private_class_method :event_kind_for
 end

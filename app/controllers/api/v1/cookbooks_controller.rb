@@ -33,6 +33,7 @@ module Api
               personal = current_user.personal_cookbook
               personal.recipes.update_all(cookbook_id: shared.id)
               personal.shopping_list_items.update_all(cookbook_id: shared.id)
+              personal.meal_plans.update_all(cookbook_id: shared.id)
             end
 
             shared
@@ -76,8 +77,11 @@ module Api
           return render_api_error "owner_cannot_leave", error: "Owner cannot leave. Delete the cookbook instead.", status: :unprocessable_entity
         end
 
-        membership = cookbook.cookbook_memberships.find_by(user: current_user)
-        membership.destroy!
+        CookbookMembership.transaction do
+          membership = cookbook.cookbook_memberships.find_by(user: current_user)
+          membership.destroy!
+          PendingNotification.where(cookbook_id: cookbook.id, recipient_id: current_user.id).delete_all
+        end
         head :no_content
       end
 

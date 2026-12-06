@@ -17,11 +17,12 @@
     <div class="flex items-center gap-3.5">
       <div class="h-[72px] w-[104px] shrink-0 overflow-hidden rounded-card"
            style="background: <%= recipe_placeholder_gradient(recipe) %>">
-        <%= image_tag recipe.cover_image.variant(:thumb),
-                      class: "size-full object-cover",
-                      alt: "",
-                      data: { recipe_form_target: "imagePreview" } if recipe.cover_image.attached? %>
-        <% unless recipe.cover_image.attached? %>
+        <% if recipe.cover_image.attached? && recipe.cover_image.variable? %>
+          <%= image_tag recipe.cover_image.variant(:thumb),
+                        class: "size-full object-cover",
+                        alt: "",
+                        data: { recipe_form_target: "imagePreview" } %>
+        <% else %>
           <img class="hidden size-full object-cover" alt="" data-recipe-form-target="imagePreview">
         <% end %>
       </div>

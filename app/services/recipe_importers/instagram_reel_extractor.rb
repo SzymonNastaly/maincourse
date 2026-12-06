@@ -10,6 +10,8 @@ module RecipeImporters
     Result = RecipeImporter::Result
 
     USER_AGENT = "Mozilla/5.0 (compatible; Hauptgang Instagram Importer)"
+    MAX_RESPONSE_SIZE = 5.megabytes
+    ALLOWED_CONTENT_TYPES = %w[text/html application/xhtml+xml].freeze
 
     def self.supports_url?(url)
       uri = URI.parse(url.to_s)
@@ -22,9 +24,10 @@ module RecipeImporters
       false
     end
 
-    def initialize(url, page_description: nil)
+    def initialize(url, page_description: nil, http_client: nil)
       @url = url
       @page_description = page_description.to_s.strip.presence
+      @http_client = http_client || build_page_client
     end
 
     def extract
@@ -49,7 +52,7 @@ module RecipeImporters
     private
 
     def fetch_page_caption
-      response = page_client.get(sanitized_url)
+      response = @http_client.get(sanitized_url)
       unless response.status == 200
         Rails.logger.info "[InstagramReelExtractor] Page fetch HTTP #{response.status} for #{sanitized_url}"
         return [ nil, nil ]
@@ -57,23 +60,25 @@ module RecipeImporters
 
       doc = Nokogiri::HTML(response.body)
       [ "og:description", "og:image" ].map { |property| doc.at_css(%(meta[property="#{property}"]))&.[]("content").to_s.strip.presence }
-    rescue Faraday::Error => error
+    rescue SafeHttpClient::Error, Faraday::Error => error
       Rails.logger.info "[InstagramReelExtractor] Page fetch failed for #{sanitized_url}: #{error.class}"
       [ nil, nil ]
     end
 
-    def page_client
-      Faraday.new do |conn|
-        conn.options.timeout = 10
-        conn.options.open_timeout = 5
-        conn.headers["User-Agent"] = USER_AGENT
-      end
+    def build_page_client
+      SafeHttpClient.new(
+        max_bytes: MAX_RESPONSE_SIZE,
+        allowed_content_types: ALLOWED_CONTENT_TYPES,
+        max_redirects: 0,
+        open_timeout: 5,
+        read_timeout: 10,
+        total_timeout: 15,
+        headers: { "User-Agent" => USER_AGENT }
+      )
     end
 
     def sanitized_url
-      URI.parse(@url).tap { |uri| uri.query = nil; uri.fragment = nil }.to_s
-    rescue URI::InvalidURIError
-      "[invalid URL]"
+      UrlValidator.sanitize_for_log(@url)
     end
 
     def failure(message, code)

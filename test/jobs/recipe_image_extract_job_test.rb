@@ -96,4 +96,44 @@ class RecipeImageExtractJobTest < ActiveSupport::TestCase
     @recipe.reload
     assert_equal "Already Done", @recipe.name
   end
+
+  test "purges import_image after successful extraction" do
+    stub_llm_response(name: "Image Recipe", ingredients: [ "1 cup flour" ], instructions: [ "Mix" ])
+
+    assert_enqueued_with(job: ActiveStorage::PurgeJob) do
+      RecipeImageExtractJob.perform_now(@user.id, @recipe.id)
+    end
+  end
+
+  test "purges import_image after terminal not_a_recipe failure" do
+    stub_llm_no_recipe_found
+
+    assert_enqueued_with(job: ActiveStorage::PurgeJob) do
+      RecipeImageExtractJob.perform_now(@user.id, @recipe.id)
+    end
+  end
+
+  test "purges import_image after terminal extraction failure" do
+    stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
+      .to_raise(Faraday::TimeoutError.new("execution expired"))
+
+    assert_enqueued_with(job: ActiveStorage::PurgeJob) do
+      RecipeImageExtractJob.perform_now(@user.id, @recipe.id)
+    end
+  end
+
+  test "does not purge import_image when an unhandled exception is raised for retry" do
+    failing_service = Object.new
+    def failing_service.extract = raise(StandardError, "transient crash")
+
+    RecipeImageLlmService.stub(:new, ->(*_args) { failing_service }) do
+      assert_no_enqueued_jobs(only: ActiveStorage::PurgeJob) do
+        assert_raises(StandardError) do
+          RecipeImageExtractJob.perform_now(@user.id, @recipe.id)
+        end
+      end
+    end
+
+    assert @recipe.reload.import_image.attached?
+  end
 end

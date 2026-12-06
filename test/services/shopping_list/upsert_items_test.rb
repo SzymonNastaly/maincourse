@@ -425,4 +425,62 @@ class ShoppingList::UpsertItemsTest < ActiveSupport::TestCase
       ShoppingList::UpsertItems.new(user: @user, cookbook: @cookbook, items: items).call
     end
   end
+
+  test "rejects batches exceeding MAX_ITEMS_PER_REQUEST without clearing existing items" do
+    existing_ids = @cookbook.shopping_list_items.ids
+    items = (1..(ShoppingList::UpsertItems::MAX_ITEMS_PER_REQUEST + 1)).map do |i|
+      { client_id: "cap-#{i}", name: "Item #{i}" }
+    end
+
+    assert_no_enqueued_jobs only: EnrichShoppingListItemsJob do
+      result = ShoppingList::UpsertItems.new(
+        user: @user,
+        cookbook: @cookbook,
+        items: items,
+        clear_existing: true
+      ).call
+
+      assert_not result.success?
+      assert_equal [], result.items
+      assert_equal "Too many items (maximum is #{ShoppingList::UpsertItems::MAX_ITEMS_PER_REQUEST})", result.errors.first[:error]
+    end
+
+    assert_equal existing_ids.sort, @cookbook.shopping_list_items.reload.ids.sort
+  end
+
+  test "rejects items with excessively long client_id, name, or details and rolls back" do
+    oversized_client_id = "c" * (ShoppingList::UpsertItems::MAX_CLIENT_ID_LENGTH + 10)
+    oversized_name = "n" * (ShoppingList::UpsertItems::MAX_NAME_LENGTH + 10)
+    oversized_details = "d" * (ShoppingList::UpsertItems::MAX_DETAILS_LENGTH + 10)
+
+    [
+      [ { client_id: oversized_client_id, name: "Milk" }, /client_id is too long/ ],
+      [ { client_id: "len-name", name: oversized_name }, /name is too long/ ],
+      [ { client_id: "len-details", name: "Milk", details: oversized_details }, /details is too long/ ]
+    ].each do |bad_item, expected_pattern|
+      assert_no_difference "ShoppingListItem.count" do
+        result = ShoppingList::UpsertItems.new(
+          user: @user,
+          cookbook: @cookbook,
+          items: [ { client_id: "good-item", name: "Bread" }, bad_item ]
+        ).call
+
+        assert_not result.success?
+        assert_match expected_pattern, result.errors.first[:error]
+        assert_operator result.errors.first[:client_id].to_s.length, :<=, ShoppingList::UpsertItems::MAX_CLIENT_ID_LENGTH
+      end
+    end
+  end
+
+  test "ignores oversized category and canonical_name hints without failing valid item save" do
+    huge_hint = "a" * (ShoppingList::UpsertItems::MAX_NAME_LENGTH + 50)
+    result = ShoppingList::UpsertItems.new(
+      user: @user,
+      cookbook: @cookbook,
+      items: [ { client_id: "hint-big", name: "Milk", category: huge_hint, canonical_name: huge_hint } ]
+    ).call
+
+    assert result.success?
+    assert_equal "Milk", result.items.first.name
+  end
 end

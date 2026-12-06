@@ -227,13 +227,49 @@ class RecipesControllerTest < ActionDispatch::IntegrationTest
 
   # --- Move ----------------------------------------------------------------
 
-  test "move relocates a recipe to the other cookbook" do
+  test "update ignores a signed blob ID string in cover_image" do
+    other_recipe = recipes(:two)
+    other_recipe.cover_image.attach(
+      io: File.open(Rails.root.join("app/assets/images/icon.png")),
+      filename: "other.png", content_type: "image/png"
+    )
+    signed_id = other_recipe.cover_image.blob.signed_id
+
+    patch recipe_path(@recipe), params: { recipe: { name: "Still Carbonara", cover_image: signed_id } }
+
+    assert_redirected_to recipe_path(@recipe)
+    assert_not @recipe.reload.cover_image.attached?
+  end
+
+  test "create ignores a signed blob ID string in cover_image" do
+    other_recipe = recipes(:two)
+    other_recipe.cover_image.attach(
+      io: File.open(Rails.root.join("app/assets/images/icon.png")),
+      filename: "other.png", content_type: "image/png"
+    )
+    signed_id = other_recipe.cover_image.blob.signed_id
+
+    post recipes_path, params: { recipe: { name: "Injected", cover_image: signed_id } }
+
+    created = Recipe.order(:created_at).last
+    assert_redirected_to recipe_path(created)
+    assert_not created.cover_image.attached?
+  end
+
+  test "move relocates a recipe to the other cookbook and cleans up references" do
     shared = create_shared_cookbook_for(@user)
+    selected_plan = meal_plans(:selected_plan)
+    shopping_item = @cookbook.shopping_list_items.create!(
+      client_id: "web-move-1", name: "Eggs", source_recipe: @recipe, user: @user
+    )
 
     patch move_recipe_path(@recipe, cookbook_id: shared.id)
 
     assert_redirected_to recipes_path
     assert_equal shared, @recipe.reload.cookbook
+    assert_nil selected_plan.reload.selected_entry_id
+    assert_equal 0, @recipe.meal_plan_entries.count
+    assert_nil shopping_item.reload.source_recipe_id
   end
 
   test "move rejects a cookbook the user is not in" do

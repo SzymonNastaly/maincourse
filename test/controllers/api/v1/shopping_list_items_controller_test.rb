@@ -445,4 +445,17 @@ class Api::V1::ShoppingListItemsControllerTest < ActionDispatch::IntegrationTest
       assert_not_nil item.checked_at
     end
   end
+
+  test "checking off an item with a cross-cookbook source_recipe does not record cooked_at" do
+    other_recipe = recipes(:two)
+    item = cookbooks(:one_personal).shopping_list_items.create!(
+      client_id: "cross-cooked-1", name: "Curry Paste", source_recipe_id: other_recipe.id, user: @user
+    )
+
+    patch api_v1_shopping_list_item_url(item),
+          params: { checked: true }, headers: @auth_headers, as: :json
+
+    assert_response :success
+    assert_nil RecipeEngagement.find_by(user_id: @user.id, recipe_id: other_recipe.id)
+  end
 end

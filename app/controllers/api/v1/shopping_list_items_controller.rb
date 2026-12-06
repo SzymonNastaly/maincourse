@@ -89,7 +89,7 @@ module Api
       def record_cooked(item)
         return if item.source_recipe_id.blank?
 
-        recipe = Recipe.find_by(id: item.source_recipe_id)
+        recipe = current_cookbook.recipes.find_by(id: item.source_recipe_id)
         return if recipe.nil?
 
         RecipeEngagement.mark_cooked!(recipe: recipe)

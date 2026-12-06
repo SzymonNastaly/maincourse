@@ -8,5 +8,11 @@ Rails.application.config.filter_parameters += [
   :exchange_code, :code_verifier, :_key, :crypt, :salt, :certificate, :otp, :ssn, :cvv, :cvc
 ]
 
-# Filter Authorization header from redirect URLs in logs
-Rails.application.config.filter_redirect += [ "authorization" ]
+# Filter sensitive headers and capability-token URLs from redirect logs
+Rails.application.config.filter_redirect += [
+  "authorization",
+  "/passwords/",
+  "/invite/",
+  "/invitations/",
+  "/device_tokens/"
+]

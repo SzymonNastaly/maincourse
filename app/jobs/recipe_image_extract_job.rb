@@ -17,30 +17,39 @@ class RecipeImageExtractJob < ApplicationJob
       return
     end
 
-    result = recipe.import_image.blob.open do |file|
-      RecipeImageLlmService.new(file.path).extract
-    end
+    terminal = false
 
-    if result.success?
-      recipe.apply_extracted_attributes!(result.recipe_attributes.merge(import_status: :completed))
-      ParseRecipeIngredientsJob.perform_later(recipe.id) if recipe.ingredients.any?(&:needs_enrichment?)
-    elsif not_a_recipe?(result)
-      recipe.update!(import_status: :failed, error_message: NO_RECIPE_IN_PHOTO_MESSAGE, import_error_code: "no_recipe_in_photo")
-      Rails.logger.info "[RecipeImageExtractJob] No recipe text in photo for recipe #{recipe_id}"
-    else
-      recipe.update!(
+    begin
+      result = recipe.import_image.blob.open do |file|
+        RecipeImageLlmService.new(file.path).extract
+      end
+
+      if result.success?
+        recipe.apply_extracted_attributes!(result.recipe_attributes.merge(import_status: :completed))
+        ParseRecipeIngredientsJob.perform_later(recipe.id) if recipe.ingredients.any?(&:needs_enrichment?)
+        terminal = true
+      elsif not_a_recipe?(result)
+        recipe.update!(import_status: :failed, error_message: NO_RECIPE_IN_PHOTO_MESSAGE, import_error_code: "no_recipe_in_photo")
+        Rails.logger.info "[RecipeImageExtractJob] No recipe text in photo for recipe #{recipe_id}"
+        terminal = true
+      else
+        recipe.update!(
+          import_status: :failed,
+          error_message: "Import failed.", import_error_code: "import_failed"
+        )
+        Rails.logger.error "[RecipeImageExtractJob] Extraction failed for recipe #{recipe_id}: #{result.error}"
+        terminal = true
+      end
+    rescue => error
+      recipe&.update(
         import_status: :failed,
         error_message: "Import failed.", import_error_code: "import_failed"
       )
-      Rails.logger.error "[RecipeImageExtractJob] Extraction failed for recipe #{recipe_id}: #{result.error}"
+      Rails.logger.error "[RecipeImageExtractJob] Unexpected error for recipe #{recipe_id}: #{error.class} - #{error.message}"
+      raise
+    ensure
+      recipe.import_image.purge_later if terminal && recipe.import_image.attached?
     end
-  rescue => error
-    recipe&.update(
-      import_status: :failed,
-      error_message: "Import failed.", import_error_code: "import_failed"
-    )
-    Rails.logger.error "[RecipeImageExtractJob] Unexpected error for recipe #{recipe_id}: #{error.class} - #{error.message}"
-    raise
   end
 
   private

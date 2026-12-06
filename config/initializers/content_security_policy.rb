@@ -4,26 +4,33 @@
 # See the Securing Rails Applications Guide for more information:
 # https://guides.rubyonrails.org/security.html#content-security-policy-header
 
-# Rails.application.configure do
-#   config.content_security_policy do |policy|
-#     policy.default_src :self, :https
-#     policy.font_src    :self, :https, :data
-#     policy.img_src     :self, :https, :data
-#     policy.object_src  :none
-#     policy.script_src  :self, :https
-#     policy.style_src   :self, :https
-#     # Specify URI for violation reports
-#     # policy.report_uri "/csp-violation-report-endpoint"
-#   end
-#
-#   # Generate session nonces for permitted importmap, inline scripts, and inline styles.
-#   config.content_security_policy_nonce_generator = ->(request) { request.session.id.to_s }
-#   config.content_security_policy_nonce_directives = %w(script-src style-src)
-#
-#   # Automatically add `nonce` to `javascript_tag`, `javascript_include_tag`, and `stylesheet_link_tag`
-#   # if the corresponding directives are specified in `content_security_policy_nonce_directives`.
-#   # config.content_security_policy_nonce_auto = true
-#
-#   # Report violations without enforcing the policy.
-#   # config.content_security_policy_report_only = true
-# end
+Rails.application.configure do
+  config.content_security_policy do |policy|
+    policy.default_src     :self
+    policy.base_uri        :self
+    policy.object_src      :none
+    policy.frame_ancestors :none
+    policy.font_src        :self, :https, :data
+    policy.img_src         :self, :https, :data, :blob
+    policy.script_src      :self
+    policy.style_src       :self, :unsafe_inline
+
+    connect_sources = [ :self, :wss ]
+    connect_sources << :ws if Rails.env.local?
+    policy.connect_src(*connect_sources)
+
+    form_action_sources = [ :self, "https://appleid.apple.com", "https://accounts.google.com" ]
+    form_action_sources << "com.getmaincourse.app.debug:" if Rails.env.local?
+    policy.form_action(*form_action_sources)
+  end
+
+  # Generate per-request cryptographic nonces for permitted importmap and inline scripts.
+  # Keep style-src out of nonce_directives so 'unsafe-inline' stays effective for
+  # Turbo progress bar, dynamic inline styles, and Avo.
+  config.content_security_policy_nonce_generator = ->(_request) { SecureRandom.base64(16) }
+  config.content_security_policy_nonce_directives = %w[script-src]
+
+  # Automatically add `nonce` to `javascript_tag` and `javascript_include_tag`
+  # when `script-src` is in `content_security_policy_nonce_directives`.
+  config.content_security_policy_nonce_auto = true
+end

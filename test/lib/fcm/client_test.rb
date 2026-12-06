@@ -84,6 +84,29 @@ class Fcm::ClientTest < ActiveSupport::TestCase
     )
   end
 
+  test "reuses cached unexpired OAuth access token and refreshes when expiring soon" do
+    fetch_count = 0
+    fake_authorizer = Struct.new(:access_token, :expiring_soon) do
+      define_method(:expires_within?) { |_seconds| expiring_soon }
+      define_method(:fetch_access_token!) do
+        fetch_count += 1
+        self.access_token = "token-#{fetch_count}"
+        self.expiring_soon = false
+        { "access_token" => access_token }
+      end
+    end.new(nil, false)
+
+    Fcm::Client.stub(:authorizer, fake_authorizer) do
+      assert_equal "token-1", Fcm::Client.send(:access_token)
+      assert_equal "token-1", Fcm::Client.send(:access_token)
+      assert_equal 1, fetch_count
+
+      fake_authorizer.expiring_soon = true
+      assert_equal "token-2", Fcm::Client.send(:access_token)
+      assert_equal 2, fetch_count
+    end
+  end
+
   private
 
   def with_stubbed_authorization(&block)

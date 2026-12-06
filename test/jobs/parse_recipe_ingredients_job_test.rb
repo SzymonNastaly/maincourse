@@ -88,6 +88,70 @@ class ParseRecipeIngredientsJobTest < ActiveSupport::TestCase
     assert_not_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
   end
 
+  test "caps ingredients handed off to IngredientParser at MAX_INGREDIENTS" do
+    total = ParseRecipeIngredientsJob::MAX_INGREDIENTS + 5
+    total.times do |i|
+      @recipe.ingredients.create!(position: i, raw: "#{i + 1} g flour #{i}", name: "#{i + 1} g flour #{i}")
+    end
+
+    received_inputs = nil
+    parser = lambda do |inputs|
+      received_inputs = inputs
+      inputs.map do |raw|
+        {
+          raw: raw,
+          name: "flour",
+          canonical_name: "flour",
+          category: "pantry",
+          enrichment_version: Llm::IngredientInstructions::VERSION
+        }
+      end
+    end
+
+    IngredientParser.stub(:call, parser) do
+      ParseRecipeIngredientsJob.perform_now(@recipe.id)
+    end
+
+    assert_equal ParseRecipeIngredientsJob::MAX_INGREDIENTS, received_inputs.size
+    assert_equal ParseRecipeIngredientsJob::MAX_INGREDIENTS,
+      @recipe.ingredients.where(enrichment_version: Llm::IngredientInstructions::VERSION).count
+    assert_equal 5, @recipe.ingredients.where(enrichment_version: nil).count
+  end
+
+  test "skips ingredients deleted or already enriched while the LLM call was running" do
+    enriched_mid_flight = @recipe.ingredients.create!(position: 0, raw: "1 cup milk", name: "1 cup milk")
+    deleted_mid_flight = @recipe.ingredients.create!(position: 1, raw: "1 tsp salt", name: "1 tsp salt")
+
+    parser = lambda do |inputs|
+      enriched_mid_flight.update!(
+        name: "whole milk",
+        canonical_name: "whole milk",
+        category: "dairy_eggs",
+        enrichment_version: Llm::IngredientInstructions::VERSION
+      )
+      deleted_mid_flight.destroy!
+
+      inputs.map do |raw|
+        {
+          raw: raw,
+          name: "stale name",
+          canonical_name: "milk",
+          category: "beverages",
+          enrichment_version: Llm::IngredientInstructions::VERSION
+        }
+      end
+    end
+
+    assert_nothing_raised do
+      IngredientParser.stub(:call, parser) do
+        ParseRecipeIngredientsJob.perform_now(@recipe.id)
+      end
+    end
+
+    assert_equal "whole milk", enriched_mid_flight.reload.name
+    assert_equal "dairy_eggs", enriched_mid_flight.category
+  end
+
   private
 
   def stub_ingredient_parse(parsed)

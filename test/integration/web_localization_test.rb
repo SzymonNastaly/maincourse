@@ -57,7 +57,7 @@ class WebLocalizationTest < ActionDispatch::IntegrationTest
 
   test "web sign-up starts the email language from the page language and later browsers do not change it" do
     post registration_path, headers: { "Accept-Language" => "de" }, params: {
-      user: { name: "Lea", email_address: "lea@example.com", password: "password123", password_confirmation: "password123" }
+      user: { name: "Lea", email_address: "lea@example.com", password: "password1234", password_confirmation: "password1234" }
     }
     user = User.find_by!(email_address: "lea@example.com")
     assert_equal "de", user.communication_language

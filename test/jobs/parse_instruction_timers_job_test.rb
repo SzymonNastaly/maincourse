@@ -54,6 +54,31 @@ class ParseInstructionTimersJobTest < ActiveSupport::TestCase
     assert_not_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
   end
 
+  test "caps steps handed off to InstructionTimerParser at MAX_STEPS and aligns overflow with empty arrays" do
+    total = ParseInstructionTimersJob::MAX_STEPS + 4
+    steps = (1..total).map { |i| "Step #{i}: simmer 5 minutes." }
+    @recipe.update_columns(instructions: steps, instruction_timers: [], timers_version: nil)
+
+    received_steps = nil
+    parser = lambda do |input_steps|
+      received_steps = input_steps
+      input_steps.each_index.map do |idx|
+        idx == 0 ? [ { "text" => "5 minutes", "min_seconds" => 300, "max_seconds" => 300, "label" => "Simmer", "per_side" => false } ] : []
+      end
+    end
+
+    InstructionTimerParser.stub(:call, parser) do
+      ParseInstructionTimersJob.perform_now(@recipe.id)
+    end
+
+    @recipe.reload
+    assert_equal ParseInstructionTimersJob::MAX_STEPS, received_steps.size
+    assert_equal total, @recipe.instruction_timers.size
+    assert_equal 1, @recipe.instruction_timers.first.size
+    assert_equal [], @recipe.instruction_timers.last
+    assert_equal Llm::TimerInstructions::VERSION, @recipe.timers_version
+  end
+
   private
 
   def stub_timers(timers)

@@ -20,8 +20,8 @@ class ShoppingListItemCategorizationTest < ActiveSupport::TestCase
     end
   end
 
-  test "falls back to a provisional lookup and queues confirmation" do
-    ingredients(:two_chicken).update!(name: "Milch", canonical_name: "milk", category: "dairy_eggs", enrichment_version: @version)
+  test "falls back to a provisional lookup within the same cookbook and queues confirmation" do
+    ingredients(:one_eggs).update!(name: "Milch", canonical_name: "milk", category: "dairy_eggs", enrichment_version: @version)
 
     item = nil
     assert_enqueued_with(job: EnrichShoppingListItemsJob) do
@@ -31,6 +31,14 @@ class ShoppingListItemCategorizationTest < ActiveSupport::TestCase
     assert_equal "milk", item.canonical_name
     assert_nil item.enrichment_version
     assert item.needs_enrichment?
+  end
+
+  test "does not use enriched ingredients from another cookbook for lookup" do
+    ingredients(:two_chicken).update!(name: "CrossTenantMilk", canonical_name: "milk", category: "dairy_eggs", enrichment_version: @version)
+
+    item = create_item(name: "CrossTenantMilk")
+    assert_nil item.category
+    assert_nil item.canonical_name
   end
 
   test "a manual item the parser confirmed categorizes the next one with the same name" do

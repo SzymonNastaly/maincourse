@@ -155,4 +155,22 @@ class Api::V1::MealPlanEntriesControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :not_found
   end
+
+  test "create rejects unauthorized route cookbook_id without header and mismatched header" do
+    other_cookbook = cookbooks(:two_personal)
+
+    post date_entries_api_v1_cookbook_meal_plans_url(other_cookbook, Date.today.iso8601),
+      params: { recipe_id: @recipe.id },
+      headers: { "Authorization" => "Bearer #{@raw_token}" },
+      as: :json
+    assert_response :forbidden
+
+    shared = Cookbook.create!(name: "Shared", personal: false)
+    CookbookMembership.create!(cookbook: shared, user: @user, role: :owner)
+    post date_entries_api_v1_cookbook_meal_plans_url(shared, Date.today.iso8601),
+      params: { recipe_id: @recipe.id },
+      headers: @auth_headers,
+      as: :json
+    assert_response :forbidden
+  end
 end

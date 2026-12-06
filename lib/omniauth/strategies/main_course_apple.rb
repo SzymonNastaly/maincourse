@@ -7,6 +7,16 @@ module OmniAuth
 
       def request_phase
         response = super
+        state = session["omniauth.state"]
+        if state.present?
+          handle = request.params["android_transaction"].to_s.presence
+          session["apple_oauth_flow"] = {
+            "state" => state,
+            "flow" => handle ? "android" : "web",
+            "android_transaction" => handle,
+            "allow_account_creation" => request.params["allow_account_creation"].to_s == "true"
+          }
+        end
         if request.GET["android_transaction"].to_s.present?
           response[1]["Cache-Control"] = "no-store"
           response[1]["Referrer-Policy"] = "no-referrer"
@@ -15,6 +25,8 @@ module OmniAuth
       end
 
       def callback_phase
+        flow = session.delete("apple_oauth_flow")
+        env["maincourse.apple_oauth_flow"] = flow if flow.is_a?(Hash)
         android_handoff = android_handoff?
         super
       ensure
@@ -31,6 +43,9 @@ module OmniAuth
         end
 
         def android_handoff?
+          flow = env["maincourse.apple_oauth_flow"]
+          return flow["flow"] == "android" if flow.is_a?(Hash) && flow["flow"].present?
+
           env.fetch("omniauth.params", {})["android_transaction"].to_s.present?
         end
     end

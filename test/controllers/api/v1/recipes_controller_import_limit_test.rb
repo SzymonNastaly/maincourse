@@ -63,21 +63,65 @@ class Api::V1::RecipesControllerImportLimitTest < ActionDispatch::IntegrationTes
     assert_response :accepted
   end
 
-  test "import still works when under limit" do
+  test "import_with_content returns 403 when limit reached" do
+    fill_import_limit(@user)
+
+    post import_with_content_api_v1_recipes_url,
+      params: { url: "https://example.com/recipe", html: "<html></html>" },
+      headers: @auth_headers,
+      as: :json
+
+    assert_response :forbidden
+    json = response.parsed_body
+    assert_equal "import_limit_reached", json["error_code"]
+  end
+
+  test "import still works when under limit and records durable import event" do
     assert_enqueued_with(job: RecipeImportJob) do
-      post import_api_v1_recipes_url,
-        params: { url: "https://example.com/recipe" },
-        headers: @auth_headers,
-        as: :json
+      assert_difference "RecipeImportEvent.count", 1 do
+        post import_api_v1_recipes_url,
+          params: { url: "https://example.com/recipe" },
+          headers: @auth_headers,
+          as: :json
+      end
     end
 
     assert_response :accepted
+    recipe = Recipe.find(response.parsed_body["id"])
+    event = @user.recipe_import_events.order(:id).last
+    assert_equal recipe.id, event.recipe_id
+    assert_equal "url", event.source_type
+  end
+
+  test "deleting an imported recipe does not restore monthly import quota" do
+    (User::FREE_MONTHLY_IMPORT_LIMIT - 1).times do
+      @user.recipe_import_events.create!(source_type: "url")
+    end
+
+    post import_api_v1_recipes_url,
+      params: { url: "https://example.com/recipe" },
+      headers: @auth_headers,
+      as: :json
+    assert_response :accepted
+
+    imported_recipe_id = response.parsed_body["id"]
+    delete api_v1_recipe_url(imported_recipe_id), headers: @auth_headers, as: :json
+    assert_response :no_content
+
+    assert_equal User::FREE_MONTHLY_IMPORT_LIMIT, @user.monthly_import_count
+
+    post import_api_v1_recipes_url,
+      params: { url: "https://example.com/another-recipe" },
+      headers: @auth_headers,
+      as: :json
+    assert_response :forbidden
+    assert_equal "import_limit_reached", response.parsed_body["error_code"]
   end
 
   private
 
   def fill_import_limit(user)
     needed = User::FREE_MONTHLY_IMPORT_LIMIT - user.monthly_import_count
-    needed.times { |i| @cookbook.recipes.create!(name: "Limit Recipe #{i}", import_status: :completed, user: user) }
+    needed.times { user.recipe_import_events.create!(source_type: "url") }
   end
 end

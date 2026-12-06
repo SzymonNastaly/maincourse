@@ -1,5 +1,6 @@
 class RecipeTextExtractJob < ApplicationJob
   queue_as :default
+  self.log_arguments = false
 
   def perform(user_id, recipe_id, text)
     user = User.find_by(id: user_id)

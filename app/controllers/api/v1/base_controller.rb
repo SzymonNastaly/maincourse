@@ -56,6 +56,10 @@ module Api
 
       def render_authenticated_user(user)
         token_record, raw_token = ApiToken.generate_for(user, name: params[:device_name])
+        render_authenticated_token_pair(user, token_record, raw_token)
+      end
+
+      def render_authenticated_token_pair(user, token_record, raw_token)
         render json: {
           token: raw_token,
           expires_at: token_record.expires_at,

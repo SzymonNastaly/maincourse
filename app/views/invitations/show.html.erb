@@ -17,7 +17,7 @@
     <%= @invitation.time_expired? ? t("web.invitation_expired") : t("web.invitation_unavailable") %>
   </h1>
   <p class="mb-7 text-[12.5px] leading-relaxed font-light text-muted">
-    <%= t("web.ask_for_invitation", email: @invitation.inviter.email_address) %>
+    <%= t("web.invitation_missing_hint") %>
   </p>
   <%= link_to t("web.go_to_maincourse"), root_path, class: "mc-btn mc-btn-primary w-full py-3 text-[13.5px]" %>
 

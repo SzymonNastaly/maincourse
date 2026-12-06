@@ -20,13 +20,12 @@ module Recipes
     end
 
     def call
-      user.with_lock do
-        receipt = user.recipe_saves.find_by(request_id: request_id)
-        return replay(receipt) if receipt
+      existing_receipt = user.recipe_saves.find_by(request_id: request_id)
+      return replay(existing_receipt) if existing_receipt
 
-        resolved_source = resolve_source
-        create_recipe_and_receipt(resolved_source)
-      end
+      resolved_source = resolve_source
+      blob = build_blob(resolved_source)
+      upload_and_persist_blob(resolved_source, blob)
     end
 
     private
@@ -84,7 +83,24 @@ module Recipes
       raise InvalidRequest, error.message
     end
 
-    def create_recipe_and_receipt(resolved_source)
+    def upload_and_persist_blob(resolved_source, blob)
+      upload_started = false
+      io = StringIO.new(resolved_source.image_path.binread)
+      upload_started = true
+      blob.upload_without_unfurling(io)
+
+      user.with_lock do
+        receipt = user.recipe_saves.find_by(request_id: request_id)
+        next replay(receipt) if receipt
+
+        blob.save!
+        create_recipe_and_receipt(resolved_source, blob)
+      end
+    ensure
+      cleanup_uncommitted_blob(blob) if upload_started && blob
+    end
+
+    def create_recipe_and_receipt(resolved_source, blob)
       content = resolved_source.content
       recipe = cookbook.recipes.create!(
         user: user,
@@ -99,7 +115,8 @@ module Recipes
         starter_recipe_key: resolved_source.source_key
       )
       recipe.replace_ingredients_from_hashes(content.fetch("ingredients"))
-      attach_image!(recipe, resolved_source)
+      recipe.cover_image.attach(blob)
+      recipe.save!
       user.recipe_saves.create!(
         request_id: request_id,
         original_destination_cookbook_id: cookbook.id,
@@ -110,14 +127,21 @@ module Recipes
       recipe
     end
 
-    def attach_image!(recipe, resolved_source)
-      blob = ActiveStorage::Blob.create_and_upload!(
-        io: StringIO.new(resolved_source.image_path.binread),
+    def build_blob(resolved_source)
+      io = StringIO.new(resolved_source.image_path.binread)
+      ActiveStorage::Blob.build_after_unfurling(
+        io: io,
         filename: resolved_source.content.fetch("image_name"),
         content_type: "image/jpeg"
       )
-      recipe.cover_image.attach(blob)
-      recipe.save!
+    end
+
+    def cleanup_uncommitted_blob(blob)
+      return if blob.persisted? && ActiveStorage::Attachment.exists?(blob_id: blob.id)
+
+      blob.delete
+    rescue StandardError => error
+      Rails.logger.warn("[Recipes::Save] failed to delete unused blob #{blob.key}: #{error.message}")
     end
   end
 end

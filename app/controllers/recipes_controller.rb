@@ -10,6 +10,16 @@ class RecipesController < ApplicationController
 
   DEFAULT_SORT = "recent".freeze
 
+  ALLOWED_IMAGE_TYPES = %w[
+    image/jpeg
+    image/png
+    image/webp
+    image/gif
+    image/heic
+    image/heif
+    image/avif
+  ].freeze
+
   helper_method :sort_option
 
   def index
@@ -77,8 +87,15 @@ class RecipesController < ApplicationController
       return redirect_back fallback_location: recipes_path, alert: t("web.flash.pick_different_cookbook")
     end
 
-    @recipe.update!(cookbook: destination)
+    Recipes::Move.call(
+      recipe: @recipe,
+      destination_cookbook: destination,
+      expected_cookbook: @recipe.cookbook,
+      user: Current.user
+    )
     redirect_to recipes_path, notice: t("web.flash.moved_to", name: destination.name)
+  rescue Recipes::Move::Unauthorized
+    redirect_to recipes_path, alert: t("web.flash.recipe_unavailable")
   end
 
   # POST /recipes/import — a link
@@ -89,7 +106,7 @@ class RecipesController < ApplicationController
     validation = RecipeImporters::UrlValidator.new(url).validate
     return redirect_to recipes_path, alert: t("web.flash.invalid_import_url") unless validation.success?
 
-    started = start_import(source_url: url) do |placeholder|
+    started = start_import(source_type: "url", source_url: url) do |placeholder|
       RecipeImportJob.perform_later(Current.user.id, placeholder.id, url)
     end
     return unless started
@@ -104,11 +121,19 @@ class RecipesController < ApplicationController
       return redirect_to recipes_path, alert: error
     end
 
-    started = start_import do |placeholder|
+    attached = false
+    started = start_import(source_type: "image") do |placeholder|
       placeholder.import_image.attach(image)
-      RecipeImageExtractJob.perform_later(Current.user.id, placeholder.id)
+      if placeholder.import_image.attached? && placeholder.valid?
+        attached = true
+        RecipeImageExtractJob.perform_later(Current.user.id, placeholder.id)
+      else
+        RecipeImportEvent.where(recipe_id: placeholder.id).delete_all
+        placeholder.destroy
+      end
     end
     return unless started
+    return redirect_to recipes_path, alert: t("web.flash.image_must_be_image") unless attached
 
     redirect_to recipes_path, notice: t("web.flash.reading_photo")
   end
@@ -134,17 +159,19 @@ class RecipesController < ApplicationController
 
   # Mirrors the API: a pending placeholder created under a lock so the monthly
   # limit cannot be raced, then a background job.
-  def start_import(source_url: nil)
+  def start_import(source_type:, source_url: nil)
     placeholder = Current.user.with_lock do
       if Current.user.import_limit_reached?
         nil
       else
-        current_cookbook.recipes.create!(
+        recipe = current_cookbook.recipes.create!(
           name: "Importing…",
           source_url: source_url,
           import_status: :pending,
           user: Current.user
         )
+        Current.user.recipe_import_events.create!(recipe: recipe, source_type: source_type)
+        recipe
       end
     end
 
@@ -159,10 +186,19 @@ class RecipesController < ApplicationController
 
   def validate_import_image(image)
     return t("web.flash.choose_photo") if image.blank?
-    return t("web.flash.not_image") unless image.respond_to?(:content_type) && image.content_type.to_s.start_with?("image/")
+    return t("web.flash.not_image") unless uploaded_file?(image) && allowed_image_type?(image.content_type)
     return t("web.flash.image_too_big") if image.respond_to?(:size) && image.size > 15.megabytes
 
     nil
+  end
+
+  def uploaded_file?(value)
+    value.is_a?(ActionDispatch::Http::UploadedFile) || value.is_a?(Rack::Test::UploadedFile)
+  end
+
+  def allowed_image_type?(content_type)
+    types = defined?(Recipe::ALLOWED_IMAGE_TYPES) ? Recipe::ALLOWED_IMAGE_TYPES : ALLOWED_IMAGE_TYPES
+    types.include?(content_type.to_s.downcase)
   end
 
   def apply_ingredients(recipe)
@@ -182,8 +218,9 @@ class RecipesController < ApplicationController
       permitted[:instructions] = Array(permitted[:instructions]).map { |s| s.to_s.strip }.reject(&:blank?) if permitted.key?(:instructions)
       permitted[:tag_ids] = Array(permitted[:tag_ids]).reject(&:blank?) if permitted.key?(:tag_ids)
 
-      # An untouched file field posts "", which Active Storage treats as "purge".
-      permitted.delete(:cover_image) if permitted[:cover_image].blank?
+      # Only permit actual uploaded files; drop untouched "" values (which Active Storage
+      # treats as purge) and strings (which Active Storage treats as signed blob IDs).
+      permitted.delete(:cover_image) unless uploaded_file?(permitted[:cover_image])
 
       permitted
     end

@@ -13,8 +13,10 @@ module Cookbooks
       end
 
       # One active invite at a time, same as the API.
-      cookbook.cookbook_invitations.pending.update_all(status: :expired)
-      cookbook.cookbook_invitations.create!(inviter: Current.user)
+      cookbook.with_lock do
+        cookbook.cookbook_invitations.pending.update_all(status: :expired)
+        cookbook.cookbook_invitations.create!(inviter: Current.user)
+      end
 
       redirect_to cookbooks_path, notice: t("web.flash.invite_created")
     rescue ActiveRecord::RecordNotFound

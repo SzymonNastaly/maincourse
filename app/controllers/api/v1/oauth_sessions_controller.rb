@@ -35,10 +35,12 @@ module Api
       rescue Oauth::LinkRequiredError
         render_api_error "account_link_required", error: "An account already exists for this email. Sign in with your password instead.", status: :conflict
       rescue Oauth::UnavailableError => error
-        Rails.error.report(error, handled: true, context: { provider: params[:provider] })
+        Rails.error.report(error, handled: true, context: { provider: sanitize_log_value(params[:provider]) })
         render_api_error "oauth_unavailable", error: "OAuth provider is temporarily unavailable", status: :service_unavailable
       rescue Oauth::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => error
-        Rails.logger.info("OAuth login failed: #{error.message}")
+        Rails.logger.info(
+          "OAuth login failed provider=#{sanitize_log_value(params[:provider])} error_class=#{error.class.name}"
+        )
         render_api_error "oauth_failed", error: "Could not authenticate with that provider", status: :unauthorized
       ensure
         revoke_pending_apple_token unless identity_persisted
@@ -46,12 +48,32 @@ module Api
 
       private
         def google_identity
-          Oauth::IdTokenVerifier.verify!(
+          id_token = params[:id_token].to_s
+          verified = Oauth::IdTokenVerifier.verify!(
             provider: "google",
-            token: params[:id_token],
+            token: id_token,
             audiences: Oauth::Configuration.google_client_ids,
             nonce: params[:nonce]
-          ).merge(provider: "google")
+          )
+          claim_google_id_token!(id_token, verified:)
+          verified.slice(:uid, :email, :email_verified, :name).merge(provider: "google")
+        end
+
+        def claim_google_id_token!(id_token, verified:)
+          replay_material = if verified[:jti].present?
+            "jti:#{verified[:jti]}"
+          else
+            signing_input = id_token.split(".", 3)[0, 2].join(".")
+            "signing_input:#{signing_input}"
+          end
+          digest = Digest::SHA256.hexdigest(replay_material)
+          expires_at = Time.at(verified[:exp].to_i + Oauth::IdTokenVerifier::CLOCK_SKEW)
+          UsedOauthToken.create!(
+            token_digest: digest,
+            expires_at: expires_at
+          )
+        rescue ActiveRecord::RecordNotUnique
+          raise Oauth::Error, "Identity token has already been used"
         end
 
         def apple_identity
@@ -78,7 +100,7 @@ module Api
           raise Oauth::Error, "Apple identity mismatch" unless client_identity[:uid] == server_identity[:uid]
           ensure_apple_refresh_token!(server_identity[:uid], token_response["refresh_token"])
 
-          server_identity.merge(
+          server_identity.slice(:uid, :email, :email_verified, :name).merge(
             provider: "apple",
             name: params[:name],
             apple_refresh_token: token_response["refresh_token"],
@@ -102,6 +124,10 @@ module Api
             refresh_token:,
             client_id: @pending_apple_client_id
           )
+        end
+
+        def sanitize_log_value(value)
+          value.to_s.gsub(/[[:cntrl:]]/, " ").squish.truncate(64)
         end
     end
   end

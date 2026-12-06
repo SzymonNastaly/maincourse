@@ -5,16 +5,23 @@ class MealPlanSerializer
   end
 
   def as_json(*)
+    entries = @meal_plan.entries.select { |entry| same_cookbook_recipe?(entry) }
+    selected_visible = entries.any? { |entry| entry.id == @meal_plan.selected_entry_id }
+
     {
       date: @meal_plan.date.iso8601,
-      selected_entry_id: @meal_plan.selected_entry_id,
-      selected_by_user_id: @meal_plan.selected_by_user_id,
-      selected_at: @meal_plan.selected_at,
-      entries: @meal_plan.entries.map { |entry| entry_json(entry) }
+      selected_entry_id: selected_visible ? @meal_plan.selected_entry_id : nil,
+      selected_by_user_id: selected_visible ? @meal_plan.selected_by_user_id : nil,
+      selected_at: selected_visible ? @meal_plan.selected_at : nil,
+      entries: entries.map { |entry| entry_json(entry) }
     }
   end
 
   private
+
+  def same_cookbook_recipe?(entry)
+    entry.recipe.present? && entry.recipe.cookbook_id == @meal_plan.cookbook_id
+  end
 
   def entry_json(entry)
     {

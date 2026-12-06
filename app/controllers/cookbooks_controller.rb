@@ -26,6 +26,7 @@ class CookbooksController < ApplicationController
           personal = Current.user.personal_cookbook
           personal.recipes.update_all(cookbook_id: cookbook.id)
           personal.shopping_list_items.update_all(cookbook_id: cookbook.id)
+          personal.meal_plans.update_all(cookbook_id: cookbook.id)
         end
 
         cookbook
@@ -63,7 +64,10 @@ class CookbooksController < ApplicationController
       return redirect_to cookbooks_path, alert: t("web.flash.owner_cannot_leave")
     end
 
-    @cookbook.cookbook_memberships.find_by!(user: Current.user).destroy!
+    CookbookMembership.transaction do
+      @cookbook.cookbook_memberships.find_by!(user: Current.user).destroy!
+      PendingNotification.where(cookbook_id: @cookbook.id, recipient_id: Current.user.id).delete_all
+    end
     reset_to_personal_cookbook
     redirect_to cookbooks_path, notice: t("web.flash.left_cookbook", name: @cookbook.display_name)
   end

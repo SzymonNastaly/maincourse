@@ -79,4 +79,30 @@ class DeviceTokenTest < ActiveSupport::TestCase
 
     assert_nil record.language
   end
+
+  test "validates token max length and rejects ASCII control characters" do
+    too_long = DeviceToken.new(user: @user, token: "a" * (DeviceToken::MAX_TOKEN_LENGTH + 1), environment: "production")
+    assert_not too_long.valid?
+    assert too_long.errors[:token].any?
+
+    control = DeviceToken.new(user: @user, token: "abc\ndef", environment: "production")
+    assert_not control.valid?
+    assert control.errors[:token].any?
+  end
+
+  test "register! prunes oldest tokens beyond MAX_TOKENS_PER_USER" do
+    base = Time.current - 30.days
+    tokens = (1..(DeviceToken::MAX_TOKENS_PER_USER + 3)).map do |i|
+      record = DeviceToken.register!(user: @user, token: "token-#{i}", environment: "production")
+      record.update_column(:last_used_at, base + i.hours)
+      record
+    end
+
+    newest = DeviceToken.register!(user: @user, token: "token-newest", environment: "production")
+
+    remaining = @user.device_tokens.reload.pluck(:token)
+    assert_equal DeviceToken::MAX_TOKENS_PER_USER, remaining.size
+    assert_includes remaining, newest.token
+    assert_not_includes remaining, tokens.first.token
+  end
 end

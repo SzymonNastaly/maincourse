@@ -53,6 +53,29 @@ class SessionsControllerTest < ActionDispatch::IntegrationTest
     assert_nil cookies[:session_id]
   end
 
+  test "create rotates the Rails session, clears stale keys, and preserves return_to" do
+    sign_in_as(users(:one))
+    patch active_cookbook_path(cookbook_id: users(:one).personal_cookbook.id)
+    assert_equal users(:one).personal_cookbook.id, session[:cookbook_id]
+
+    # Simulate an expired auth cookie while the Rails session cookie still holds stale state.
+    cookies.delete("session_id")
+    get edit_settings_path
+    assert_redirected_to new_session_path
+    assert_equal users(:one).personal_cookbook.id, session[:cookbook_id]
+    assert_equal edit_settings_url, session[:return_to_after_authenticating]
+
+    previous_session_id = session.id.to_s
+    assert_predicate previous_session_id, :present?
+
+    post session_path, params: { email_address: users(:two).email_address, password: "password" }
+
+    assert_redirected_to edit_settings_url
+    assert_not_equal previous_session_id, session.id.to_s
+    assert_nil session[:cookbook_id]
+    assert_nil session[:return_to_after_authenticating]
+  end
+
   test "destroy" do
     sign_in_as(User.take)
 
@@ -60,5 +83,21 @@ class SessionsControllerTest < ActionDispatch::IntegrationTest
 
     assert_redirected_to new_session_path
     assert_empty cookies[:session_id]
+  end
+
+  test "destroy rotates the Rails session and clears stale keys" do
+    sign_in_as(users(:one))
+    patch active_cookbook_path(cookbook_id: users(:one).personal_cookbook.id)
+    assert_equal users(:one).personal_cookbook.id, session[:cookbook_id]
+
+    previous_session_id = session.id.to_s
+    assert_predicate previous_session_id, :present?
+
+    delete session_path
+
+    assert_redirected_to new_session_path
+    assert_empty cookies[:session_id]
+    assert_not_equal previous_session_id, session.id.to_s
+    assert_nil session[:cookbook_id]
   end
 end

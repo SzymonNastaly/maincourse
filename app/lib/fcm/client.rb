@@ -9,6 +9,7 @@ module Fcm
     Result = Data.define(:ok?, :status, :reason)
 
     SCOPE = "https://www.googleapis.com/auth/firebase.messaging".freeze
+    TOKEN_REFRESH_BUFFER_SECONDS = 60
     REMINDERS_CHANNEL = "recipe_reminders".freeze
     ACTIVITY_CHANNEL = "cookbook_activity".freeze
 
@@ -32,8 +33,10 @@ module Fcm
       end
 
       def reset!
-        @authorizer = nil
-        @connection = nil
+        token_mutex.synchronize do
+          @authorizer = nil
+          @connection = nil
+        end
       end
 
       private
@@ -69,7 +72,18 @@ module Fcm
       end
 
       def access_token
-        authorizer.fetch_access_token!.fetch("access_token")
+        token_mutex.synchronize do
+          creds = authorizer
+          if creds.access_token.blank? || creds.expires_within?(TOKEN_REFRESH_BUFFER_SECONDS)
+            token_hash = creds.fetch_access_token!
+            return creds.access_token.presence || token_hash.fetch("access_token")
+          end
+          creds.access_token
+        end
+      end
+
+      def token_mutex
+        @token_mutex ||= Mutex.new
       end
 
       def authorizer

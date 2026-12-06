@@ -16,7 +16,7 @@ class Api::V1::OnboardingResponsesControllerTest < ActionDispatch::IntegrationTe
     assert_equal %w[screenshots notes], record.answers["save_today"]
   end
 
-  test "create merges into existing record for the same device" do
+  test "create merges into existing unclaimed record without echoing prior answers" do
     OnboardingResponse.create!(
       device_id: "$RCAnonymousID:merge-device",
       answers: { household_size: 2 }
@@ -30,9 +30,28 @@ class Api::V1::OnboardingResponsesControllerTest < ActionDispatch::IntegrationTe
     end
 
     assert_response :created
+    assert_equal({ "diet" => %w[vegetarian] }, response.parsed_body["answers"])
     record = OnboardingResponse.find_by!(device_id: "$RCAnonymousID:merge-device")
     assert_equal 2, record.answers["household_size"]
     assert_equal %w[vegetarian], record.answers["diet"]
+  end
+
+  test "create rejects mutation and hides answers for a claimed device_id" do
+    claimed = OnboardingResponse.create!(
+      device_id: "$RCAnonymousID:claimed-device",
+      answers: { household_size: 4, diet: %w[vegan] },
+      user: users(:one)
+    )
+
+    post api_v1_onboarding_response_url, params: {
+      device_id: "$RCAnonymousID:claimed-device",
+      answers: { household_size: 1 }
+    }, as: :json
+
+    assert_response :conflict
+    assert_equal "forbidden", response.parsed_body["error_code"]
+    assert_nil response.parsed_body["answers"]
+    assert_equal({ "household_size" => 4, "diet" => %w[vegan] }, claimed.reload.answers)
   end
 
   test "create drops unknown keys" do
@@ -110,8 +129,8 @@ class Api::V1::OnboardingResponsesControllerTest < ActionDispatch::IntegrationTe
 
     post api_v1_registration_url, params: {
       email: "linker@example.com",
-      password: "password",
-      password_confirmation: "password",
+      password: "password1234",
+      password_confirmation: "password1234",
       onboarding_device_id: "$RCAnonymousID:signup-link"
     }, as: :json
 

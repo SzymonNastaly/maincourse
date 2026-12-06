@@ -15,11 +15,19 @@ module Api
         )
 
         if user
-          OnboardingResponse.link_to_user!(device_id: params[:onboarding_device_id], user: user)
-          render_authenticated_user(user)
-        else
-          render_api_error "invalid_credentials", error: "Invalid email or password", status: :unauthorized
+          authenticated_digest = user.password_digest
+          token_pair = user.with_lock do
+            next nil unless user.password_digest == authenticated_digest
+
+            OnboardingResponse.link_to_user!(device_id: params[:onboarding_device_id], user: user)
+            ApiToken.generate_for(user, name: params[:device_name])
+          end
+          if token_pair
+            return render_authenticated_token_pair(user, *token_pair)
+          end
         end
+
+        render_api_error "invalid_credentials", error: "Invalid email or password", status: :unauthorized
       end
 
       def destroy

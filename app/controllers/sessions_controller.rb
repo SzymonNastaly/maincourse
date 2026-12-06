@@ -8,11 +8,17 @@ class SessionsController < ApplicationController
 
   def create
     if user = User.authenticate_by(params.permit(:email_address, :password))
-      start_new_session_for user
-      redirect_to after_authentication_url
-    else
-      redirect_to new_session_path, alert: t("web.flash.invalid_credentials")
+      authenticated_digest = user.password_digest
+      issued = user.with_lock do
+        next false unless user.password_digest == authenticated_digest
+
+        start_new_session_for user
+        true
+      end
+      return redirect_to after_authentication_url if issued
     end
+
+    redirect_to new_session_path, alert: t("web.flash.invalid_credentials")
   end
 
   def destroy

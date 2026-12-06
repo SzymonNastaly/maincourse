@@ -90,6 +90,16 @@ class Recipe < ApplicationRecord
     replace_ingredients_from_hashes(ingredient_entries) if ingredient_entries
   end
 
+  ALLOWED_IMAGE_TYPES = %w[
+    image/jpeg
+    image/png
+    image/webp
+    image/gif
+    image/heic
+    image/heif
+    image/avif
+  ].freeze
+
   COVER_IMAGE_VARIANTS = {
     thumb: :thumb,
     card: :card,
@@ -118,6 +128,7 @@ class Recipe < ApplicationRecord
 
   # Validations
   validates :name, presence: true
+  validate :acceptable_source_url, if: -> { source_url.present? }
   validate :acceptable_cover_image
   validate :acceptable_import_image
 
@@ -138,7 +149,7 @@ class Recipe < ApplicationRecord
   end
 
   def cover_image_variant_url(variant)
-    return nil unless cover_image.attached?
+    return nil unless cover_image.attached? && cover_image.variable?
 
     Rails.application.routes.url_helpers.rails_blob_path(
       cover_image.variant(variant),
@@ -147,7 +158,7 @@ class Recipe < ApplicationRecord
   end
 
   def cover_image_urls
-    return nil unless cover_image.attached?
+    return nil unless cover_image.attached? && cover_image.variable?
 
     COVER_IMAGE_VARIANTS.transform_values do |variant|
       cover_image_variant_url(variant)
@@ -172,6 +183,15 @@ class Recipe < ApplicationRecord
     Rails.logger.error("[Recipe] could not enqueue timer parsing for #{id}: #{error.message}")
   end
 
+  def acceptable_source_url
+    uri = URI.parse(source_url)
+    unless uri.is_a?(URI::HTTP) && uri.host.present?
+      errors.add(:source_url, "must be a valid http or https URL")
+    end
+  rescue URI::InvalidURIError
+    errors.add(:source_url, "must be a valid http or https URL")
+  end
+
   def acceptable_cover_image
     return unless cover_image.attached?
 
@@ -179,8 +199,8 @@ class Recipe < ApplicationRecord
       errors.add(:cover_image, "is too big (max 15MB)")
     end
 
-    unless cover_image.blob.content_type&.start_with?("image/")
-      errors.add(:cover_image, "must be an image")
+    if attachment_changes["cover_image"].present? && !ALLOWED_IMAGE_TYPES.include?(cover_image.blob.content_type)
+      errors.add(:cover_image, "must be a supported image (JPEG, PNG, WebP, GIF, HEIC, HEIF, or AVIF)")
     end
   end
 
@@ -191,8 +211,8 @@ class Recipe < ApplicationRecord
       errors.add(:import_image, "is too big (max 15MB)")
     end
 
-    unless import_image.blob.content_type&.start_with?("image/")
-      errors.add(:import_image, "must be an image")
+    unless ALLOWED_IMAGE_TYPES.include?(import_image.blob.content_type)
+      errors.add(:import_image, "must be a supported image (JPEG, PNG, WebP, GIF, HEIC, HEIF, or AVIF)")
     end
   end
 end

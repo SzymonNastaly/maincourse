@@ -875,4 +875,123 @@ class Api::V1::RecipesControllerTest < ActionDispatch::IntegrationTest
     assert_equal 1, response.parsed_body.length
     assert_equal "Owner Recipe", response.parsed_body.first["name"]
   end
+
+  test "update rejects signed blob ID string in cover_image" do
+    other_recipe = recipes(:two)
+    other_recipe.cover_image.attach(
+      io: File.open(Rails.root.join("test/fixtures/files/test_image.png")),
+      filename: "other.png", content_type: "image/png"
+    )
+    recipe = @cookbook.recipes.create!(user: @user, name: "Target")
+
+    patch api_v1_recipe_url(recipe),
+      params: { cover_image: other_recipe.cover_image.blob.signed_id },
+      headers: @auth_headers,
+      as: :json
+
+    assert_response :unprocessable_entity
+    assert_equal "invalid_image", response.parsed_body["error_code"]
+    assert_not recipe.reload.cover_image.attached?
+  end
+
+  test "update rejects SVG cover_image upload" do
+    recipe = @cookbook.recipes.create!(user: @user, name: "Target")
+    svg = Rack::Test::UploadedFile.new(
+      StringIO.new("<svg xmlns='http://www.w3.org/2000/svg'/>"), "image/svg+xml", original_filename: "xss.svg"
+    )
+
+    patch api_v1_recipe_url(recipe),
+      params: { cover_image: svg },
+      headers: @auth_headers
+
+    assert_response :unprocessable_entity
+    assert_equal "invalid_image", response.parsed_body["error_code"]
+    assert_not recipe.reload.cover_image.attached?
+  end
+
+  test "extract_from_image rejects signed blob ID string and SVG uploads" do
+    other_recipe = recipes(:two)
+    other_recipe.cover_image.attach(
+      io: File.open(Rails.root.join("test/fixtures/files/test_image.png")),
+      filename: "other.png", content_type: "image/png"
+    )
+
+    post extract_from_image_api_v1_recipes_url,
+      params: { image: other_recipe.cover_image.blob.signed_id },
+      headers: @auth_headers,
+      as: :json
+    assert_response :unprocessable_entity
+    assert_equal "invalid_image", response.parsed_body["error_code"]
+
+    svg = Rack::Test::UploadedFile.new(
+      StringIO.new("<svg xmlns='http://www.w3.org/2000/svg'/>"), "image/svg+xml", original_filename: "xss.svg"
+    )
+    post extract_from_image_api_v1_recipes_url,
+      params: { image: svg },
+      headers: @auth_headers
+    assert_response :unprocessable_entity
+    assert_equal "invalid_image", response.parsed_body["error_code"]
+  end
+
+  test "update moving cookbook cleans up old cookbook meal plans and shopping items" do
+    shared = Cookbook.create!(name: "Shared", personal: false)
+    CookbookMembership.create!(cookbook: shared, user: @user, role: :owner)
+    recipe = recipes(:one)
+    selected_plan = meal_plans(:selected_plan)
+    shopping_item = @cookbook.shopping_list_items.create!(
+      client_id: "api-move-1", name: "Eggs", source_recipe: recipe, user: @user
+    )
+
+    patch api_v1_recipe_url(recipe),
+      params: { cookbook_id: shared.id },
+      headers: @auth_headers,
+      as: :json
+
+    assert_response :success
+    assert_equal shared.id, recipe.reload.cookbook_id
+    assert_nil selected_plan.reload.selected_entry_id
+    assert_equal 0, recipe.meal_plan_entries.count
+    assert_nil shopping_item.reload.source_recipe_id
+  end
+
+  test "update returns 404 if recipe moved out of cookbook before lock" do
+    recipe = @cookbook.recipes.create!(user: @user, name: "Racing")
+    other_cookbook = @other_cookbook
+
+    original_with_lock = Recipe.instance_method(:with_lock)
+    Recipe.define_method(:with_lock) do |&block|
+      Recipe.where(id: id).update_all(cookbook_id: other_cookbook.id)
+      original_with_lock.bind_call(self, &block)
+    end
+
+    begin
+      patch api_v1_recipe_url(recipe),
+        params: { name: "Updated" },
+        headers: @auth_headers,
+        as: :json
+    ensure
+      Recipe.define_method(:with_lock, original_with_lock)
+    end
+
+    assert_response :not_found
+    assert_equal "Racing", recipe.reload.name
+  end
+
+  test "import_with_content returns 400 when json_ld is not an array" do
+    post import_with_content_api_v1_recipes_url,
+      params: { url: "https://example.com/recipe", json_ld: "not-an-array" },
+      headers: @auth_headers,
+      as: :json
+
+    assert_response :bad_request
+    assert_equal "invalid_request", response.parsed_body["error_code"]
+
+    post import_with_content_api_v1_recipes_url,
+      params: { url: "https://example.com/recipe", json_ld: { a: 1 } },
+      headers: @auth_headers,
+      as: :json
+
+    assert_response :bad_request
+    assert_equal "invalid_request", response.parsed_body["error_code"]
+  end
 end

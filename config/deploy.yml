@@ -48,6 +48,9 @@ env:
     # Run the Solid Queue Supervisor inside the web server's Puma process to do jobs.
     # When you start using multiple servers, you should split out job processing to a dedicated machine.
     SOLID_QUEUE_IN_PUMA: true
+    # Lograge already emits scrubbed JSON request logs; disable Thruster's raw Go
+    # access log so capability tokens in URL paths are not written unredacted to stdout.
+    THRUSTER_LOG_REQUESTS: false
 
     # Set number of processes dedicated to Solid Queue (default: 1)
     # JOB_CONCURRENCY: 3

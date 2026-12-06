@@ -1,5 +1,11 @@
 module ShoppingList
   class UpsertItems
+    MAX_ITEMS_PER_REQUEST = 200
+    MAX_CLIENT_ID_LENGTH = 100
+    MAX_NAME_LENGTH = 200
+    MAX_DETAILS_LENGTH = 500
+    MAX_LOG_ERROR_LENGTH = 200
+
     Result = Data.define(:success?, :items, :errors)
 
     def initialize(user:, cookbook:, items:, clear_existing: false)
@@ -11,6 +17,7 @@ module ShoppingList
 
     def call
       return Result.new(success?: false, items: [], errors: [ empty_items_error ]) if @items.empty?
+      return Result.new(success?: false, items: [], errors: [ too_many_items_error ]) if @items.size > MAX_ITEMS_PER_REQUEST
 
       created = []
       errors = []
@@ -26,7 +33,12 @@ module ShoppingList
             name = item_params[:name]
 
             if client_id.blank? || name.blank?
-              errors << { client_id: client_id, error: "client_id and name are required" }
+              errors << { client_id: safe_client_id(client_id), error: "client_id and name are required" }
+              next
+            end
+
+            if (length_error = length_error_for(client_id, name, item_params[:details]))
+              errors << { client_id: safe_client_id(client_id), error: length_error }
               next
             end
 
@@ -60,7 +72,7 @@ module ShoppingList
           record_engagement(newly_added)
           record_cooked_engagement(newly_checked)
         rescue StandardError => error
-          Rails.logger.error("Failed to record list-add engagement: #{error.message}")
+          Rails.logger.error("Failed to record list-add engagement: #{error.class}: #{error.message.to_s.squish.truncate(MAX_LOG_ERROR_LENGTH)}")
         end
         Result.new(success?: true, items: created, errors: [])
       end
@@ -94,8 +106,8 @@ module ShoppingList
       item.checked_at = item_params[:checked_at].presence
       # Used only for a new or renamed item, so a replay never overwrites what
       # the server has worked out.
-      item.category_hint = item_params[:category]
-      item.canonical_name_hint = item_params[:canonical_name]
+      item.category_hint = bounded_hint(item_params[:category])
+      item.canonical_name_hint = bounded_hint(item_params[:canonical_name])
     end
 
     # True when this save transitioned checked_at from nil to present — including a
@@ -145,6 +157,30 @@ module ShoppingList
 
     def empty_items_error
       { client_id: nil, error: "No items provided" }
+    end
+
+    def too_many_items_error
+      { client_id: nil, error: "Too many items (maximum is #{MAX_ITEMS_PER_REQUEST})" }
+    end
+
+    def length_error_for(client_id, name, details)
+      if client_id.to_s.length > MAX_CLIENT_ID_LENGTH
+        "client_id is too long (maximum is #{MAX_CLIENT_ID_LENGTH} characters)"
+      elsif name.to_s.length > MAX_NAME_LENGTH
+        "name is too long (maximum is #{MAX_NAME_LENGTH} characters)"
+      elsif details.to_s.length > MAX_DETAILS_LENGTH
+        "details is too long (maximum is #{MAX_DETAILS_LENGTH} characters)"
+      end
+    end
+
+    def safe_client_id(client_id)
+      return client_id if client_id.nil? || client_id.to_s.length <= MAX_CLIENT_ID_LENGTH
+
+      client_id.to_s[0, MAX_CLIENT_ID_LENGTH]
+    end
+
+    def bounded_hint(value)
+      value.to_s.length <= MAX_NAME_LENGTH ? value : nil
     end
   end
 end

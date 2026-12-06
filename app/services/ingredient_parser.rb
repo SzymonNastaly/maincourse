@@ -3,6 +3,11 @@ require "schematist"
 # Parses an array of free-form ingredient strings into structured hashes.
 # Single batched LLM call; aligns output to inputs by the echoed `raw` field.
 class IngredientParser
+  MAX_ITEMS = 100
+  MAX_LINE_LENGTH = 300
+  MAX_TOTAL_CHARS = 15_000
+  MAX_LOG_ERROR_LENGTH = 200
+
   class IngredientListSchema < Schematist::Schema
     array :ingredients, of: Llm::IngredientSchema, description: "Parsed ingredient list. Echo each input line verbatim into 'raw'."
   end
@@ -19,27 +24,52 @@ class IngredientParser
   def call
     return [] if @strings.empty?
 
-    response = call_llm
-    align(response.parsed["ingredients"])
+    bounded = bounded_entries
+    return fallback if bounded.empty?
+
+    response = call_llm(bounded.map { |entry| entry[:prompt_line] })
+    ingredients = response.parsed.is_a?(Hash) ? response.parsed["ingredients"] : nil
+    align(ingredients, bounded)
   rescue Faraday::TimeoutError, Faraday::ConnectionFailed => e
-    Rails.logger.warn "[IngredientParser] timeout: #{e.message} — falling back"
+    Rails.logger.warn "[IngredientParser] timeout: #{safe_error_message(e)} — falling back"
     fallback
   rescue RubyLLM::Error => e
-    Rails.logger.warn "[IngredientParser] LLM error: #{e.message} — falling back"
+    Rails.logger.warn "[IngredientParser] LLM error: #{safe_error_message(e)} — falling back"
     fallback
   rescue StandardError => e
-    Rails.logger.warn "[IngredientParser] unexpected: #{e.class}: #{e.message} — falling back"
+    Rails.logger.warn "[IngredientParser] unexpected: #{e.class}: #{safe_error_message(e)} — falling back"
     fallback
   end
 
   private
 
-  def call_llm
-    Llm::Chat.build.with_schema(IngredientListSchema).ask(prompt)
+  def bounded_entries
+    entries = []
+    total_chars = 0
+
+    @strings.first(MAX_ITEMS).each do |raw|
+      prompt_line = sanitize_line(raw)
+      addition = entries.empty? ? prompt_line.length : prompt_line.length + 1
+      break if total_chars + addition > MAX_TOTAL_CHARS
+
+      entries << { raw: raw, prompt_line: prompt_line }
+      total_chars += addition
+    end
+
+    entries
   end
 
-  def prompt
-    lang_hint = @language.present? ? "\nThe ingredients are in #{@language}. Keep the names in that language." : ""
+  def sanitize_line(raw)
+    raw.gsub(/\s*\R\s*/, " ")[0, MAX_LINE_LENGTH].strip
+  end
+
+  def call_llm(lines)
+    Llm::Chat.build.with_schema(IngredientListSchema).ask(prompt(lines))
+  end
+
+  def prompt(lines)
+    language = @language.to_s.strip.gsub(/\s*\R\s*/, " ")[0, 50].presence
+    lang_hint = language ? "\nThe ingredients are in #{language}. Keep the names in that language." : ""
     <<~PROMPT
       Parse the following ingredient lines into structured fields.
 
@@ -49,12 +79,12 @@ class IngredientParser
 
       Lines:
       ---
-      #{@strings.join("\n")}
+      #{lines.join("\n")}
       ---
     PROMPT
   end
 
-  def align(parsed)
+  def align(parsed, bounded)
     parsed_by_raw = {}
     Array(parsed).each do |entry|
       next unless entry.is_a?(Hash)
@@ -63,10 +93,13 @@ class IngredientParser
       parsed_by_raw[raw] ||= entry
     end
 
-    @strings.map do |raw|
-      hit = parsed_by_raw[raw]
-      hit ? coerce(hit, raw) : { name: raw, raw: raw }
+    aligned = bounded.map do |entry|
+      hit = parsed_by_raw[entry[:prompt_line]]
+      hit ? coerce(hit, entry[:raw]) : fallback_entry(entry[:raw])
     end
+
+    overflow = @strings.drop(bounded.length).map { |raw| fallback_entry(raw) }
+    aligned + overflow
   end
 
   def coerce(entry, raw)
@@ -87,6 +120,14 @@ class IngredientParser
   end
 
   def fallback
-    @strings.map { |raw| { name: raw, raw: raw } }
+    @strings.map { |raw| fallback_entry(raw) }
+  end
+
+  def fallback_entry(raw)
+    { name: raw, raw: raw }
+  end
+
+  def safe_error_message(error)
+    error.message.to_s.squish.truncate(MAX_LOG_ERROR_LENGTH)
   end
 end

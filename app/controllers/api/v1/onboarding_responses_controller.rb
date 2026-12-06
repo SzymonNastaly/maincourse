@@ -30,7 +30,9 @@ module Api
         end
 
         record = OnboardingResponse.record!(device_id: device_id, answers: sanitized)
-        render json: { id: record.id, device_id: record.device_id, answers: record.answers }, status: :created
+        render json: { id: record.id, device_id: record.device_id, answers: sanitized }, status: :created
+      rescue OnboardingResponse::AlreadyClaimed
+        render_api_error "forbidden", error: "Onboarding response is already claimed", status: :conflict
       end
 
       private

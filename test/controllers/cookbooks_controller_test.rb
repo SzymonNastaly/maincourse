@@ -48,14 +48,18 @@ class CookbooksControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to cookbooks_path
   end
 
-  test "create can move the personal recipes and shopping list across" do
+  test "create can move the personal recipes, shopping list, and meal plans across" do
+    assert_operator @personal.meal_plans.count, :>, 0
+
     post cookbooks_path, params: { cookbook: { name: "Our Kitchen", move_personal_recipes: "1" } }
 
     shared = @user.reload.shared_cookbook
     assert_equal 0, @personal.recipes.count
     assert_equal 0, @personal.shopping_list_items.count
+    assert_equal 0, @personal.meal_plans.count
     assert_operator shared.recipes.count, :>, 0
     assert_operator shared.shopping_list_items.count, :>, 0
+    assert_operator shared.meal_plans.count, :>, 0
   end
 
   test "create leaves recipes in place when not asked to move them" do
@@ -115,9 +119,14 @@ class CookbooksControllerTest < ActionDispatch::IntegrationTest
     assert_equal "Only the owner can delete this cookbook.", flash[:alert]
   end
 
-  test "a collaborator can leave" do
+  test "a collaborator can leave and clears pending notifications" do
     shared = create_shared_cookbook_for(users(:two))
     join_cookbook(shared, @user)
+    PendingNotification.create!(
+      cookbook: shared, actor: users(:two), recipient: @user,
+      category: "shopping_list", payload: { "counts" => { "shopping_added" => 1 } },
+      delivery_scheduled_at: 5.minutes.from_now
+    )
 
     assert_difference "CookbookMembership.count", -1 do
       post leave_cookbook_path(shared)
@@ -125,6 +134,7 @@ class CookbooksControllerTest < ActionDispatch::IntegrationTest
 
     assert Cookbook.exists?(shared.id)
     assert_equal @personal.id, session[:cookbook_id]
+    assert_equal 0, PendingNotification.where(cookbook: shared, recipient: @user).count
   end
 
   test "the owner cannot leave" do

@@ -84,7 +84,7 @@ class ShoppingListItem < ApplicationRecord
       self.category = hint
       self.canonical_name = Llm::IngredientInstructions.normalize_name(canonical_name_hint)
     else
-      lookup = ShoppingList::CategoryLookup.call(name)
+      lookup = ShoppingList::CategoryLookup.call(name, cookbook_id: cookbook_id)
       self.category = lookup&.category
       self.canonical_name = lookup&.canonical_name
     end

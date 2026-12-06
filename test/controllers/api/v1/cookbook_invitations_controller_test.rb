@@ -80,6 +80,14 @@ class Api::V1::CookbookInvitationsControllerTest < ActionDispatch::IntegrationTe
     assert_response :not_found
   end
 
+  test "show returns 404 for expired or accepted invitations without leaking details" do
+    expired = CookbookInvitation.create!(cookbook: @shared, inviter: @owner, expires_at: 1.hour.ago)
+    get api_v1_invitation_url(expired.token), headers: @invitee_headers, as: :json
+    assert_response :not_found
+    assert_nil response.parsed_body["inviter_email"]
+    assert_nil response.parsed_body["cookbook_name"]
+  end
+
   # ===================
   # ACCEPT INVITATION
   # ===================

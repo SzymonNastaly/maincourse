@@ -42,13 +42,21 @@ module Oauth
       session = env["rack.session"]
       return unless session
 
-      session.delete("omniauth.params")
       if apple
+        session.delete("omniauth.params")
         session.delete("omniauth.state")
         session.delete("omniauth.nonce")
+      elsif !active_android_apple_transaction?(session)
+        session.delete("omniauth.params")
       end
     end
     private_class_method :clear_request_phase_session
+
+    def self.active_android_apple_transaction?(session)
+      stored_params = session["omniauth.params"]
+      stored_params.is_a?(Hash) && stored_params["android_transaction"].present?
+    end
+    private_class_method :active_android_apple_transaction?
 
     def self.default_failure(env, strategy:, request_phase:)
       env["omniauth.error.type"] = :authentication_failed if strategy&.name == "apple" && request_phase

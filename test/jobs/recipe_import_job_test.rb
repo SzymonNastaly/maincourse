@@ -65,7 +65,7 @@ class RecipeImportJobTest < ActiveSupport::TestCase
     stub_request(:get, url).to_return(status: 200, body: page, headers: { "Content-Type" => "text/html" })
 
     stub_request(:get, "https://example.com/cover.jpg")
-      .to_return(status: 200, body: "fake-image-bytes", headers: { "Content-Type" => "image/jpeg" })
+      .to_return(status: 200, body: sample_png_bytes, headers: { "Content-Type" => "image/png" })
 
     stub_llm_response(name: "Test Recipe", ingredients: [ "1 cup flour" ], instructions: [ "Mix" ])
 
@@ -148,5 +148,81 @@ class RecipeImportJobTest < ActiveSupport::TestCase
     assert_equal :failed, @recipe.import_status.to_sym
     assert_not_nil @recipe.error_message
     assert_includes @recipe.error_message, "example.com"
+  end
+
+  test "disables ActiveJob argument logging" do
+    assert_not RecipeImportJob.log_arguments
+  end
+
+  test "strips query string from source_url when logging import failure" do
+    secret_url = "https://example.com/recipe?token=super-secret-value#frag"
+    stub_request(:get, "https://example.com/recipe?token=super-secret-value")
+      .to_return(status: 404, headers: { "Content-Type" => "text/html" })
+
+    logged = StringIO.new
+    original_logger = Rails.logger
+    Rails.logger = ActiveSupport::Logger.new(logged)
+    begin
+      RecipeImportJob.perform_now(@user.id, @recipe.id, secret_url)
+    ensure
+      Rails.logger = original_logger
+    end
+
+    assert_not_includes logged.string, "super-secret-value"
+    assert_includes logged.string, "https://example.com/recipe"
+  end
+
+  test "rejects cover image whose magic bytes are not an allowed raster format" do
+    svg_payload = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+    result = RecipeImporter::Result.new(
+      success?: true,
+      recipe_attributes: { name: "Imported Recipe", ingredients: [ "1 cup flour" ], instructions: [ "Mix" ] },
+      cover_image_url: "https://example.com/spoofed.jpg",
+      error: nil,
+      error_code: nil
+    )
+    importer = Minitest::Mock.new
+    importer.expect(:import, result)
+
+    stub_request(:get, "https://example.com/spoofed.jpg")
+      .to_return(status: 200, body: svg_payload, headers: { "Content-Type" => "image/jpeg" })
+
+    RecipeImporter.stub(:new, importer) do
+      RecipeImportJob.perform_now(@user.id, @recipe.id, "https://example.com/recipe")
+    end
+
+    importer.verify
+    assert_not @recipe.reload.cover_image.attached?
+  end
+
+  test "skips cover image that redirects to a private address" do
+    result = RecipeImporter::Result.new(
+      success?: true,
+      recipe_attributes: { name: "Imported Recipe", ingredients: [ "1 cup flour" ], instructions: [ "Mix" ] },
+      cover_image_url: "https://example.com/redirect-cover.jpg",
+      error: nil,
+      error_code: nil
+    )
+    importer = Minitest::Mock.new
+    importer.expect(:import, result)
+
+    stub_request(:get, "https://example.com/redirect-cover.jpg")
+      .to_return(status: 302, headers: { "Location" => "http://169.254.169.254/latest/meta-data/" })
+    internal = stub_request(:get, "http://169.254.169.254/latest/meta-data/")
+      .to_return(status: 200, body: sample_png_bytes, headers: { "Content-Type" => "image/png" })
+
+    RecipeImporter.stub(:new, importer) do
+      RecipeImportJob.perform_now(@user.id, @recipe.id, "https://example.com/recipe")
+    end
+
+    importer.verify
+    assert_not_requested internal
+    assert_not @recipe.reload.cover_image.attached?
+  end
+
+  private
+
+  def sample_png_bytes
+    File.binread(Rails.root.join("test/fixtures/files/test_image.png"))
   end
 end

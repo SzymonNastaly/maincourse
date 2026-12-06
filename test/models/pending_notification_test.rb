@@ -42,7 +42,7 @@ class PendingNotificationTest < ActiveSupport::TestCase
 
     assert_equal 1, PendingNotification.count
     pending = PendingNotification.first
-    assert_equal 3, pending.payload.size
+    assert_equal({ "counts" => { "shopping_added" => 3 } }, pending.payload)
     assert_not_nil pending.delivery_scheduled_at
   end
 
@@ -57,11 +57,11 @@ class PendingNotificationTest < ActiveSupport::TestCase
     )
 
     assert_equal 1, PendingNotification.where(category: "meal_plan_activity").count
-    assert_equal 2, PendingNotification.first.payload.size
+    assert_equal({ "counts" => { "entry_added" => 1, "vote" => 1 } }, PendingNotification.first.payload)
   end
 
   test "skips recipients with no active device tokens" do
-    silent = User.create!(email_address: "silent@example.com", password: "password123")
+    silent = User.create!(email_address: "silent@example.com", password: "password1234")
     CookbookMembership.create!(cookbook: @cookbook, user: silent, role: :collaborator)
 
     PendingNotification.record_event!(
@@ -102,7 +102,7 @@ class PendingNotificationTest < ActiveSupport::TestCase
     end
 
     assert_equal 2, call_count, "expected one retry"
-    assert_equal 2, existing.reload.payload.size
+    assert_equal({ "counts" => { "shopping_added" => 2 } }, existing.reload.payload)
   end
 
   test "shopping_list and meal_plan_activity buckets are separate" do

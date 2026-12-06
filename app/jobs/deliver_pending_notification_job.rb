@@ -17,20 +17,24 @@ class DeliverPendingNotificationJob < ApplicationJob
       data
     end
 
-    return if snapshot.nil? || snapshot[:payload].empty?
+    return if snapshot.nil?
+
+    counts = PendingNotification.counts_from_payload(snapshot[:payload], category: snapshot[:category])
+    return if counts.values.sum <= 0
+    return unless snapshot[:cookbook].cookbook_memberships.exists?(user_id: snapshot[:recipient].id)
 
     custom = { cookbook_id: snapshot[:cookbook].id, category: snapshot[:category] }
 
     Push::Fanout.call(device_tokens: snapshot[:recipient].device_tokens.active, custom: custom) do
-      build_alert(category: snapshot[:category], cookbook: snapshot[:cookbook], actor: snapshot[:actor], events: snapshot[:payload])
+      build_alert(category: snapshot[:category], cookbook: snapshot[:cookbook], actor: snapshot[:actor], counts: counts)
     end
   end
 
   private
 
-  def build_alert(category:, cookbook:, actor:, events:)
+  def build_alert(category:, cookbook:, actor:, counts:)
     title = build_title(actor, cookbook)
-    body = build_body(category, events)
+    body = build_body(category, counts)
     { title: title, body: body }
   end
 
@@ -43,13 +47,13 @@ class DeliverPendingNotificationJob < ApplicationJob
     end
   end
 
-  def build_body(category, events)
+  def build_body(category, counts)
     case category
     when "shopping_list"
-      I18n.t("push.shared_cookbook.shopping_list_added", count: events.size)
+      I18n.t("push.shared_cookbook.shopping_list_added", count: counts.values.sum)
     when "meal_plan_activity"
-      adds = events.count { |e| e["kind"] == "entry_added" }
-      votes = events.count { |e| e["kind"] == "vote" }
+      adds = counts["entry_added"]
+      votes = counts["vote"]
       if adds.positive? && votes.positive?
         I18n.t("push.shared_cookbook.meal_plan_added_and_voted", count: adds, votes: votes)
       elsif adds.positive?

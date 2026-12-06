@@ -144,4 +144,18 @@ class Api::V1::DeviceTokensControllerTest < ActionDispatch::IntegrationTest
     assert_nil response.parsed_body["language"]
     assert_nil @user.device_tokens.find_by!(token: "phone").language
   end
+
+  test "create rejects overly long tokens and control characters" do
+    post api_v1_device_tokens_url,
+         params: { token: "a" * (DeviceToken::MAX_TOKEN_LENGTH + 1), environment: "production" },
+         headers: @auth_headers, as: :json
+    assert_response :unprocessable_entity
+    assert_equal "invalid_request", response.parsed_body["error_code"]
+
+    post api_v1_device_tokens_url,
+         params: { token: "bad\r\ntoken", environment: "production" },
+         headers: @auth_headers, as: :json
+    assert_response :unprocessable_entity
+    assert_equal "invalid_request", response.parsed_body["error_code"]
+  end
 end

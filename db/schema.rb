@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_24_202944) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_06_140005) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -79,6 +79,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_202944) do
     t.string "token", null: false
     t.datetime "updated_at", null: false
     t.index ["cookbook_id"], name: "index_cookbook_invitations_on_cookbook_id"
+    t.index ["cookbook_id"], name: "index_cookbook_invitations_one_pending_per_cookbook", unique: true, where: "status = 0"
     t.index ["inviter_id"], name: "index_cookbook_invitations_on_inviter_id"
     t.index ["token"], name: "index_cookbook_invitations_on_token", unique: true
   end
@@ -91,6 +92,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_202944) do
     t.integer "user_id", null: false
     t.index ["cookbook_id", "user_id"], name: "index_cookbook_memberships_on_cookbook_id_and_user_id", unique: true
     t.index ["cookbook_id"], name: "index_cookbook_memberships_on_cookbook_id"
+    t.index ["cookbook_id"], name: "index_cookbook_memberships_one_owner_per_cookbook", unique: true, where: "role = 0"
     t.index ["user_id"], name: "index_cookbook_memberships_on_user_id"
   end
 
@@ -209,6 +211,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_202944) do
     t.index ["user_id"], name: "index_onboarding_responses_on_user_id"
   end
 
+  create_table "pending_apple_revocations", force: :cascade do |t|
+    t.text "refresh_token", null: false
+    t.string "client_id", null: false
+    t.integer "attempts", default: 0, null: false
+    t.text "last_error"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+  end
+
   create_table "pending_notifications", force: :cascade do |t|
     t.integer "actor_id", null: false
     t.string "category", null: false
@@ -239,6 +250,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_202944) do
     t.index ["user_id", "last_viewed_at"], name: "index_recipe_engagements_on_user_id_and_last_viewed_at"
     t.index ["user_id", "recipe_id"], name: "index_recipe_engagements_on_user_id_and_recipe_id", unique: true
     t.index ["user_id"], name: "index_recipe_engagements_on_user_id"
+  end
+
+  create_table "recipe_import_events", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.integer "recipe_id"
+    t.string "source_type", null: false
+    t.datetime "created_at", null: false
+    t.index ["recipe_id"], name: "index_recipe_import_events_on_recipe_id"
+    t.index ["user_id", "created_at"], name: "index_recipe_import_events_on_user_id_and_created_at"
+    t.index ["user_id"], name: "index_recipe_import_events_on_user_id"
   end
 
   create_table "recipe_saves", force: :cascade do |t|
@@ -292,6 +313,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_202944) do
     t.index ["user_id"], name: "index_recipes_on_user_id"
   end
 
+  create_table "revenuecat_webhook_events", force: :cascade do |t|
+    t.string "event_id", null: false
+    t.string "event_type", null: false
+    t.bigint "event_timestamp_ms"
+    t.datetime "created_at", null: false
+    t.index ["created_at"], name: "index_revenuecat_webhook_events_on_created_at"
+    t.index ["event_id"], name: "index_revenuecat_webhook_events_on_event_id", unique: true
+  end
+
   create_table "sessions", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.string "ip_address"
@@ -330,6 +360,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_202944) do
     t.index ["slug"], name: "index_tags_on_slug", unique: true
   end
 
+  create_table "used_oauth_tokens", force: :cascade do |t|
+    t.string "token_digest", null: false
+    t.datetime "expires_at", null: false
+    t.datetime "created_at", null: false
+    t.index ["expires_at"], name: "index_used_oauth_tokens_on_expires_at"
+    t.index ["token_digest"], name: "index_used_oauth_tokens_on_token_digest", unique: true
+  end
+
   create_table "users", force: :cascade do |t|
     t.boolean "admin", default: false, null: false
     t.string "communication_language", default: "en", null: false
@@ -342,6 +380,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_202944) do
     t.boolean "pro", default: false, null: false
     t.string "time_zone", default: "UTC", null: false
     t.datetime "updated_at", null: false
+    t.bigint "revenuecat_last_event_at_ms"
     t.index ["email_address"], name: "index_users_on_email_address", unique: true
   end
 
@@ -373,6 +412,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_202944) do
   add_foreign_key "pending_notifications", "users", column: "recipient_id", on_delete: :cascade
   add_foreign_key "recipe_engagements", "recipes"
   add_foreign_key "recipe_engagements", "users"
+  add_foreign_key "recipe_import_events", "recipes", on_delete: :nullify
+  add_foreign_key "recipe_import_events", "users", on_delete: :cascade
   add_foreign_key "recipe_saves", "recipes", column: "saved_recipe_id", on_delete: :nullify
   add_foreign_key "recipe_saves", "users", on_delete: :cascade
   add_foreign_key "recipe_tags", "recipes", on_delete: :cascade

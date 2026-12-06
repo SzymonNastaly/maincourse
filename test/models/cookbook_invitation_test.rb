@@ -48,16 +48,42 @@ class CookbookInvitationTest < ActiveSupport::TestCase
 
   test "active scope returns pending non-expired invitations" do
     active = CookbookInvitation.create!(cookbook: @cookbook, inviter: users(:one))
-    expired = CookbookInvitation.create!(cookbook: @cookbook, inviter: users(:one))
+    other_cookbook = Cookbook.create!(name: "Other Shared", personal: false)
+    expired = CookbookInvitation.create!(cookbook: other_cookbook, inviter: users(:one))
     expired.update!(expires_at: 1.day.ago)
-    accepted = CookbookInvitation.create!(cookbook: @cookbook, inviter: users(:one))
-    accepted.accepted!
+    accepted = CookbookInvitation.create!(cookbook: @cookbook, inviter: users(:one), status: :accepted)
 
     active_invitations = CookbookInvitation.active
 
     assert_includes active_invitations, active
     assert_not_includes active_invitations, expired
     assert_not_includes active_invitations, accepted
+  end
+
+  test "validates one pending invitation per cookbook" do
+    first = CookbookInvitation.create!(cookbook: @cookbook, inviter: users(:one))
+    assert first.update(expires_at: 6.days.from_now)
+
+    second = CookbookInvitation.new(cookbook: @cookbook, inviter: users(:one))
+    assert_not second.valid?
+    assert_includes second.errors[:status], "cookbook already has a pending invitation"
+
+    first.expired!
+    assert second.valid?
+  end
+
+  test "database partial unique index prevents a second pending invitation per cookbook" do
+    CookbookInvitation.create!(cookbook: @cookbook, inviter: users(:one))
+    second = CookbookInvitation.new(
+      cookbook: @cookbook,
+      inviter: users(:one),
+      token: SecureRandom.urlsafe_base64(32),
+      expires_at: 7.days.from_now
+    )
+
+    assert_raises(ActiveRecord::RecordNotUnique) do
+      second.save!(validate: false)
+    end
   end
 
   test "time_expired? returns true when past expires_at" do

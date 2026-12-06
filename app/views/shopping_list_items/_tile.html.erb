@@ -16,7 +16,8 @@
 
     <%# The check sits bottom-right so it stays clear of the remove button. %>
     <span class="flex items-end justify-between gap-1.5">
-      <% detail = [ item.details.presence, item.source_recipe&.name ].compact.join(" · ") %>
+      <% source_recipe_name = item.source_recipe&.cookbook_id == item.cookbook_id ? item.source_recipe&.name : nil %>
+      <% detail = [ item.details.presence, source_recipe_name ].compact.join(" · ") %>
       <span class="min-w-0 grow text-[9px] leading-[1.35] font-light text-muted italic md:text-[10.5px]">
         <%= detail if detail.present? %>
       </span>

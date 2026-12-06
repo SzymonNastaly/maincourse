@@ -4,10 +4,8 @@ module ImportLimitable
   FREE_MONTHLY_IMPORT_LIMIT = 15
 
   def monthly_import_count
-    recipes
+    recipe_import_events
       .where(created_at: Time.current.beginning_of_month..)
-      .where.not(import_status: :failed)
-      .where(starter_recipe_key: nil)
       .count
   end
 

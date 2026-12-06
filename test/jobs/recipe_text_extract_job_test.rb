@@ -122,4 +122,8 @@ class RecipeTextExtractJobTest < ActiveSupport::TestCase
     assert_equal :failed, @recipe.import_status.to_sym
     assert_equal "Import failed.", @recipe.error_message
   end
+
+  test "disables ActiveJob argument logging" do
+    assert_not RecipeTextExtractJob.log_arguments
+  end
 end

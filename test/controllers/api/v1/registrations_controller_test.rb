@@ -5,8 +5,8 @@ class Api::V1::RegistrationsControllerTest < ActionDispatch::IntegrationTest
     assert_difference "User.count", 1 do
       post api_v1_registration_url, params: {
         email: "new-user@example.com",
-        password: "password",
-        password_confirmation: "password"
+        password: "password1234",
+        password_confirmation: "password1234"
       }, as: :json
     end
 
@@ -21,8 +21,8 @@ class Api::V1::RegistrationsControllerTest < ActionDispatch::IntegrationTest
   test "create with device_name stores device name" do
     post api_v1_registration_url, params: {
       email: "device-user@example.com",
-      password: "password",
-      password_confirmation: "password",
+      password: "password1234",
+      password_confirmation: "password1234",
       device_name: "iPhone 15"
     }, as: :json
 
@@ -35,7 +35,7 @@ class Api::V1::RegistrationsControllerTest < ActionDispatch::IntegrationTest
   test "create returns 422 with invalid confirmation" do
     post api_v1_registration_url, params: {
       email: "mismatch@example.com",
-      password: "password",
+      password: "password1234",
       password_confirmation: "not-the-same"
     }, as: :json
 
@@ -44,11 +44,30 @@ class Api::V1::RegistrationsControllerTest < ActionDispatch::IntegrationTest
     assert_includes json["errors"], "Password confirmation doesn't match Password"
   end
 
+  test "create returns 422 when password is shorter than 12 characters" do
+    assert_no_difference "User.count" do
+      post api_v1_registration_url, params: {
+        email: "short-password@example.com",
+        password: "short-pass1",
+        password_confirmation: "short-pass1"
+      }, as: :json
+    end
+
+    assert_response :unprocessable_entity
+    json = response.parsed_body
+    assert_equal "validation_failed", json["error_code"]
+    assert_includes json["error_details"], {
+      "field" => "password",
+      "code" => "too_short",
+      "params" => { "count" => 12 }
+    }
+  end
+
   test "create returns 422 with duplicate email" do
     post api_v1_registration_url, params: {
       email: users(:one).email_address,
-      password: "password",
-      password_confirmation: "password"
+      password: "password1234",
+      password_confirmation: "password1234"
     }, as: :json
 
     assert_response :unprocessable_entity
@@ -58,7 +77,7 @@ class Api::V1::RegistrationsControllerTest < ActionDispatch::IntegrationTest
 
   test "signup returns the account preferences" do
     post api_v1_registration_url, params: {
-      name: "New", email: "new-pref@example.com", password: "password123", password_confirmation: "password123"
+      name: "New", email: "new-pref@example.com", password: "password1234", password_confirmation: "password1234"
     }, as: :json
 
     assert_response :created

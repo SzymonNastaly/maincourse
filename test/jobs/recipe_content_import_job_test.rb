@@ -32,7 +32,7 @@ class RecipeContentImportJobTest < ActiveSupport::TestCase
     stub_request(:get, redirecting_url)
       .to_return(status: 302, headers: { "Location" => internal_url })
     internal = stub_request(:get, internal_url)
-      .to_return(status: 200, body: "fake-image-bytes", headers: { "Content-Type" => "image/jpeg" })
+      .to_return(status: 200, body: sample_png_bytes, headers: { "Content-Type" => "image/png" })
 
     job.stub(:extract_from_content, result) do
       job.perform(@user.id, @recipe.id, "https://example.com/recipe", [ "{\"@type\":\"Recipe\"}" ], "<body>Recipe</body>", {})
@@ -48,7 +48,7 @@ class RecipeContentImportJobTest < ActiveSupport::TestCase
     job = RecipeContentImportJob.new
 
     stub_request(:get, public_image_url)
-      .to_return(status: 200, body: "fake-image-bytes", headers: { "Content-Type" => "image/jpeg" })
+      .to_return(status: 200, body: sample_png_bytes, headers: { "Content-Type" => "image/png" })
 
     job.stub(:extract_from_content, result) do
       job.perform(@user.id, @recipe.id, "https://example.com/recipe", [ "{\"@type\":\"Recipe\"}" ], "<body>Recipe</body>", {})
@@ -67,7 +67,7 @@ class RecipeContentImportJobTest < ActiveSupport::TestCase
     job = RecipeContentImportJob.new
 
     stub_request(:get, og_image_url)
-      .to_return(status: 200, body: "fake-image-bytes", headers: { "Content-Type" => "image/jpeg" })
+      .to_return(status: 200, body: sample_png_bytes, headers: { "Content-Type" => "image/png" })
 
     job.stub(:extract_from_content, result) do
       job.perform(
@@ -93,7 +93,7 @@ class RecipeContentImportJobTest < ActiveSupport::TestCase
     job = RecipeContentImportJob.new
 
     stub_request(:get, dom_image_url)
-      .to_return(status: 200, body: "fake-image-bytes", headers: { "Content-Type" => "image/jpeg" })
+      .to_return(status: 200, body: sample_png_bytes, headers: { "Content-Type" => "image/png" })
 
     job.stub(:extract_from_content, result) do
       job.perform(
@@ -121,7 +121,7 @@ class RecipeContentImportJobTest < ActiveSupport::TestCase
     job = RecipeContentImportJob.new
 
     stub_request(:get, second_candidate)
-      .to_return(status: 200, body: "fake-image-bytes", headers: { "Content-Type" => "image/jpeg" })
+      .to_return(status: 200, body: sample_png_bytes, headers: { "Content-Type" => "image/png" })
 
     job.stub(:extract_from_content, result) do
       job.perform(
@@ -151,7 +151,7 @@ class RecipeContentImportJobTest < ActiveSupport::TestCase
     extractor.expect(:extract, result)
 
     stub_request(:get, cover_image_url)
-      .to_return(status: 200, body: "fake-image-bytes", headers: { "Content-Type" => "image/jpeg" })
+      .to_return(status: 200, body: sample_png_bytes, headers: { "Content-Type" => "image/png" })
 
     RecipeImporters::TiktokVideoExtractor.stub(:supports_url?, true) do
       RecipeImporters::TiktokVideoExtractor.stub(:new, extractor) do
@@ -200,7 +200,7 @@ class RecipeContentImportJobTest < ActiveSupport::TestCase
     description = "26K likes, 272 comments - chef on November 21, 2025: \"Garlic pasta. 200g spaghetti, 2 cloves garlic\""
     stub_llm_response(name: "Garlic Pasta", ingredients: [ "200g spaghetti", "2 cloves garlic" ], instructions: [ "Boil" ])
     stub_request(:get, og_image_url)
-      .to_return(status: 200, body: "fake-image-bytes", headers: { "Content-Type" => "image/jpeg" })
+      .to_return(status: 200, body: sample_png_bytes, headers: { "Content-Type" => "image/png" })
 
     RecipeContentImportJob.new.perform(
       @user.id, @recipe.id, url, [], "", { "og:description" => description, "og:image" => og_image_url }
@@ -259,7 +259,76 @@ class RecipeContentImportJobTest < ActiveSupport::TestCase
     assert_equal "Import from example.com failed.", @recipe.error_message
   end
 
+  test "disables ActiveJob argument logging" do
+    assert_not RecipeContentImportJob.log_arguments
+  end
+
+  test "strips query string from source_url when logging failure" do
+    secret_url = "https://example.com/recipe?auth=top-secret-token#part"
+    result = RecipeImporter::Result.new(
+      success?: false,
+      recipe_attributes: {},
+      cover_image_url: nil,
+      error: "No recipe found",
+      error_code: :no_recipe_found
+    )
+    job = RecipeContentImportJob.new
+
+    logged = StringIO.new
+    original_logger = Rails.logger
+    Rails.logger = ActiveSupport::Logger.new(logged)
+    begin
+      job.stub(:extract_from_content, result) do
+        job.perform(@user.id, @recipe.id, secret_url, [], "", {})
+      end
+    ensure
+      Rails.logger = original_logger
+    end
+
+    assert_not_includes logged.string, "top-secret-token"
+    assert_includes logged.string, "https://example.com/recipe"
+  end
+
+  test "rejects spoofed cover image bytes even with image/jpeg Content-Type header" do
+    spoofed_url = "https://example.com/spoofed.jpg"
+    result = success_result(cover_image_url: spoofed_url)
+    job = RecipeContentImportJob.new
+
+    stub_request(:get, spoofed_url)
+      .to_return(status: 200, body: "<svg xmlns='http://www.w3.org/2000/svg'></svg>", headers: { "Content-Type" => "image/jpeg" })
+
+    job.stub(:extract_from_content, result) do
+      job.perform(@user.id, @recipe.id, "https://example.com/recipe", [ "{\"@type\":\"Recipe\"}" ], "<body>Recipe</body>", {})
+    end
+
+    assert_not @recipe.reload.cover_image.attached?
+  end
+
+  test "caps cover image download attempts to 3 candidates" do
+    candidates = (1..5).map { |i| "https://example.com/candidate-#{i}.jpg" }
+    candidates.each do |url|
+      stub_request(:get, url).to_return(status: 404, body: "", headers: { "Content-Type" => "text/plain" })
+    end
+
+    result = success_result(cover_image_url: nil)
+    job = RecipeContentImportJob.new
+
+    job.stub(:extract_from_content, result) do
+      job.perform(@user.id, @recipe.id, "https://example.com/recipe", [ "{\"@type\":\"Recipe\"}" ], "<body>Recipe</body>", {}, candidates)
+    end
+
+    assert_requested(:get, candidates[0], times: 1)
+    assert_requested(:get, candidates[1], times: 1)
+    assert_requested(:get, candidates[2], times: 1)
+    assert_not_requested(:get, candidates[3])
+    assert_not_requested(:get, candidates[4])
+  end
+
   private
+
+  def sample_png_bytes
+    File.binread(Rails.root.join("test/fixtures/files/test_image.png"))
+  end
 
   def success_result(cover_image_url:)
     RecipeImporter::Result.new(

@@ -19,9 +19,10 @@ module Api
         end
 
         # Expire previous pending invitations so only one is active at a time
-        cookbook.cookbook_invitations.pending.update_all(status: :expired)
-
-        invitation = cookbook.cookbook_invitations.create!(inviter: current_user)
+        invitation = cookbook.with_lock do
+          cookbook.cookbook_invitations.pending.update_all(status: :expired)
+          cookbook.cookbook_invitations.create!(inviter: current_user)
+        end
 
         render json: {
           id: invitation.id,
@@ -33,7 +34,7 @@ module Api
 
       # GET /api/v1/invitations/:token
       def show
-        invitation = CookbookInvitation.includes(cookbook: { cookbook_memberships: :user }).find_by(token: params[:token])
+        invitation = CookbookInvitation.active.includes(cookbook: { cookbook_memberships: :user }).find_by(token: params[:token])
         if invitation.nil?
           return render_api_error "invitation_unavailable", error: "Invitation not found", status: :not_found
         end
@@ -43,40 +44,34 @@ module Api
 
       # POST /api/v1/invitations/:token/accept
       def accept
-        invitation = CookbookInvitation.active.find_by(token: params[:token])
-        if invitation.nil?
-          return render_api_error "invitation_unavailable", error: "Invitation not found or expired", status: :not_found
+        result = Cookbooks::AcceptInvitation.call(token: params[:token], user: current_user)
+
+        case result.status
+        when :unavailable
+          render_api_error "invitation_unavailable", error: "Invitation not found or expired", status: :not_found
+        when :already_member
+          render_api_error "already_cookbook_member", error: "You are already a member of this cookbook", status: :unprocessable_entity
+        when :shared_cookbook_exists
+          render_api_error "shared_cookbook_exists", error: "You already have a shared cookbook", status: :unprocessable_entity
+        when :accepted
+          render json: {
+            cookbook_id: result.cookbook.id,
+            cookbook_name: result.cookbook.name
+          }
         end
-
-        if invitation.cookbook.cookbook_memberships.exists?(user: current_user)
-          return render_api_error "already_cookbook_member", error: "You are already a member of this cookbook", status: :unprocessable_entity
-        end
-
-        current_user.with_lock do
-          if current_user.shared_cookbook.present?
-            return render_api_error "shared_cookbook_exists", error: "You already have a shared cookbook", status: :unprocessable_entity
-          end
-
-          ActiveRecord::Base.transaction do
-            CookbookMembership.create!(cookbook: invitation.cookbook, user: current_user, role: :collaborator)
-            invitation.accepted!
-          end
-        end
-
-        render json: {
-          cookbook_id: invitation.cookbook_id,
-          cookbook_name: invitation.cookbook.name
-        }
       end
 
       # POST /api/v1/invitations/:token/reject
       def reject
-        invitation = CookbookInvitation.active.find_by(token: params[:token])
-        if invitation.nil?
+        claimed = CookbookInvitation
+          .where(token: params[:token], status: :pending)
+          .where("expires_at > ?", Time.current)
+          .update_all(status: :rejected, updated_at: Time.current)
+
+        if claimed != 1
           return render_api_error "invitation_unavailable", error: "Invitation not found or expired", status: :not_found
         end
 
-        invitation.rejected!
         head :no_content
       end
 

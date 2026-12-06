@@ -134,6 +134,91 @@ class IngredientParserTest < ActiveSupport::TestCase
     assert_equal [ { name: "salt", raw: "salt" } ], result
   end
 
+  test "configures explicit RubyLLM timeout and retry budgets" do
+    assert_equal 30, RubyLLM.config.request_timeout
+    assert_equal 1, RubyLLM.config.max_retries
+    assert_operator RubyLLM.config.retry_max_interval, :<=, 5
+  end
+
+  test "truncates overly long lines in the prompt while preserving original raw alignment" do
+    long_line = "2 cups flour " + ("x" * 400)
+    expected_prompt_line = long_line[0, IngredientParser::MAX_LINE_LENGTH].strip
+
+    stub_ingredient_parse_response([
+      {
+        "raw" => expected_prompt_line, "name" => "flour", "amount" => 2, "unit" => "cup",
+        "canonical_name" => "flour", "canonical_unit" => "cup", "category" => "pantry"
+      }
+    ])
+
+    result = IngredientParser.call([ long_line ]).sole
+
+    assert_equal long_line, result[:raw]
+    assert_equal "flour", result[:name]
+    assert_equal "pantry", result[:category]
+    assert_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT) do |req|
+      content = JSON.parse(req.body).dig("messages", -1, "content")
+      content.include?(expected_prompt_line) && !content.include?(long_line)
+    end
+  end
+
+  test "caps items sent to the LLM at MAX_ITEMS and falls back for overflow" do
+    total = IngredientParser::MAX_ITEMS + 5
+    inputs = (1..total).map { |i| "item #{i}" }
+
+    stub_ingredient_parse_response(
+      inputs.first(IngredientParser::MAX_ITEMS).map do |raw|
+        { "raw" => raw, "name" => "parsed #{raw}", "canonical_name" => "salt", "category" => "pantry" }
+      end
+    )
+
+    result = IngredientParser.call(inputs)
+
+    assert_equal total, result.length
+    assert_equal "parsed item 1", result.first[:name]
+    assert_equal "parsed item #{IngredientParser::MAX_ITEMS}", result[IngredientParser::MAX_ITEMS - 1][:name]
+    assert_equal({ name: "item #{IngredientParser::MAX_ITEMS + 1}", raw: "item #{IngredientParser::MAX_ITEMS + 1}" }, result[IngredientParser::MAX_ITEMS])
+    assert_equal({ name: "item #{total}", raw: "item #{total}" }, result.last)
+
+    assert_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT) do |req|
+      content = JSON.parse(req.body).dig("messages", -1, "content")
+      content.include?("item #{IngredientParser::MAX_ITEMS}\n") &&
+        !content.include?("item #{IngredientParser::MAX_ITEMS + 1}")
+    end
+  end
+
+  test "caps total prompt characters at MAX_TOTAL_CHARS and falls back for overflow" do
+    inputs = (1..80).map { |i| format("item-%03d ", i) + ("a" * 240) }
+    stub_ingredient_parse_response([
+      { "raw" => inputs.first, "name" => "first", "canonical_name" => "salt", "category" => "pantry" }
+    ])
+
+    result = IngredientParser.call(inputs)
+
+    assert_equal 80, result.length
+    assert_equal "first", result.first[:name]
+    assert_equal({ name: inputs.last, raw: inputs.last }, result.last)
+
+    assert_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT) do |req|
+      content = JSON.parse(req.body).dig("messages", -1, "content")
+      lines_section = content[/Lines:\n---\n(.*)\n---/m, 1]
+      lines_section.length <= IngredientParser::MAX_TOTAL_CHARS && !lines_section.include?(inputs.last)
+    end
+  end
+
+  test "truncates oversized error messages when logging failures" do
+    huge_message = "boom " + ("z" * 1_000)
+    stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT).to_raise(Faraday::TimeoutError.new(huge_message))
+
+    logged = []
+    Rails.logger.stub(:warn, ->(msg) { logged << msg }) do
+      IngredientParser.call([ "salt" ])
+    end
+
+    assert_equal 1, logged.size
+    assert_operator logged.first.length, :<, 300
+  end
+
   private
 
   def stub_ingredient_parse_response(parsed_ingredients)

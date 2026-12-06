@@ -166,4 +166,23 @@ class Api::V1::MealPlanSelectionsControllerTest < ActionDispatch::IntegrationTes
 
     assert_response :bad_request
   end
+
+  test "update and destroy reject unauthorized route cookbook_id without header and mismatched header" do
+    other_cookbook = cookbooks(:two_personal)
+    bare_headers = { "Authorization" => "Bearer #{@raw_token}" }
+
+    patch date_select_api_v1_cookbook_meal_plans_url(other_cookbook, Date.today.iso8601),
+      params: { entry_id: 1 }, headers: bare_headers, as: :json
+    assert_response :forbidden
+
+    delete date_select_api_v1_cookbook_meal_plans_url(other_cookbook, Date.today.iso8601),
+      headers: bare_headers, as: :json
+    assert_response :forbidden
+
+    shared = Cookbook.create!(name: "Shared", personal: false)
+    CookbookMembership.create!(cookbook: shared, user: @user, role: :owner)
+    patch date_select_api_v1_cookbook_meal_plans_url(shared, Date.today.iso8601),
+      params: { entry_id: 1 }, headers: @auth_headers, as: :json
+    assert_response :forbidden
+  end
 end

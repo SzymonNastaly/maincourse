@@ -5,7 +5,7 @@ class CookbookMembership < ApplicationRecord
   enum :role, { owner: 0, collaborator: 1 }
 
   validates :cookbook_id, uniqueness: { scope: :user_id }
-  validate :one_owner_per_cookbook, on: :create
+  validate :one_owner_per_cookbook
 
   private
 

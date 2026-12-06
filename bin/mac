@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 sync=(rsync -a --rsync-path=/opt/homebrew/bin/rsync)
 
 # Copies what git would track, so keys and .env files stay here and the Mac keeps its logs and build output.
-if ! "${sync[@]}" --delete --exclude .git --exclude /maincourse-android --filter=':- .gitignore' ./ mac:maincourse/; then
+if ! "${sync[@]}" --delete --exclude .git --exclude /maincourse-android --exclude /config/credentials/ --exclude /config/master.key --filter=':- .gitignore' ./ mac:maincourse/; then
   echo "Error: could not copy to the Mac. It must be awake, logged in to my account, and on Tailscale." >&2
   exit 1
 fi

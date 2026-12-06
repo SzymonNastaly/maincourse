@@ -19,6 +19,7 @@ RUN apt-get update -qq && \
     apt-get install --no-install-recommends -y curl libjemalloc2 libvips sqlite3 && \
     ln -s /usr/lib/$(uname -m)-linux-gnu/libjemalloc.so.2 /usr/local/lib/libjemalloc.so && \
     curl -fsSL -o /tmp/litestream.deb https://github.com/benbjohnson/litestream/releases/download/v0.5.16/litestream-0.5.16-linux-x86_64.deb && \
+    echo "90cbfeaebda8ea4fed433696ed789e49675b2b4428511173d6d50a84998201fe  /tmp/litestream.deb" | sha256sum -c - && \
     dpkg -i /tmp/litestream.deb && \
     rm /tmp/litestream.deb && \
     rm -rf /var/lib/apt/lists /var/cache/apt/archives

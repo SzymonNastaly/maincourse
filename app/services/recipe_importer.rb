@@ -1,6 +1,3 @@
-require "faraday"
-require "faraday/follow_redirects"
-
 # Imports a recipe from a URL by extracting structured data
 # Tries JSON-LD first, then falls back to LLM extraction
 class RecipeImporter
@@ -42,12 +39,12 @@ class RecipeImporter
     # Try JSON-LD extraction first (most recipe sites use this)
     json_ld_result = RecipeImporters::JsonLdExtractor.new(html, @url).extract
     return json_ld_result if json_ld_result.success?
-    Rails.logger.info "[RecipeImporter] JSON-LD extraction failed for #{@url}: #{json_ld_result.error_code}: #{json_ld_result.error}"
+    Rails.logger.info "[RecipeImporter] JSON-LD extraction failed for #{sanitized_url}: #{json_ld_result.error_code}: #{json_ld_result.error}"
 
     # Fall back to LLM extraction
     llm_result = RecipeImporters::LlmExtractor.new(html, @url).extract
     return llm_result if llm_result.success?
-    Rails.logger.info "[RecipeImporter] LLM extraction failed for #{@url}: #{llm_result.error_code}: #{llm_result.error}"
+    Rails.logger.info "[RecipeImporter] LLM extraction failed for #{sanitized_url}: #{llm_result.error_code}: #{llm_result.error}"
 
     # Nothing worked
     failure(
@@ -71,13 +68,22 @@ class RecipeImporter
   end
 
   def build_http_client
-    Faraday.new do |conn|
-      conn.options.timeout = 10
-      conn.options.open_timeout = 5
-      conn.headers["User-Agent"] = USER_AGENT
-      conn.headers["Accept"] = "text/html"
-      conn.response :follow_redirects, limit: MAX_REDIRECTS, callback: RecipeImporters::UrlValidator::REJECT_UNSAFE_REDIRECT
-    end
+    RecipeImporters::SafeHttpClient.new(
+      max_bytes: RecipeImporters::HtmlFetcher::MAX_RESPONSE_SIZE,
+      allowed_content_types: RecipeImporters::HtmlFetcher::ALLOWED_CONTENT_TYPES,
+      max_redirects: MAX_REDIRECTS,
+      open_timeout: 5,
+      read_timeout: 10,
+      total_timeout: 15,
+      headers: {
+        "User-Agent" => USER_AGENT,
+        "Accept" => "text/html"
+      }
+    )
+  end
+
+  def sanitized_url
+    RecipeImporters::UrlValidator.sanitize_for_log(@url)
   end
 
   def failure(message, code)

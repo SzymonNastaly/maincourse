@@ -13,9 +13,9 @@ puts "✓ Created #{Tag.count} tags"
 if Rails.env.development?
   # Create test user
   test_user = User.find_or_create_by!(email_address: "test@example.com") do |user|
-    user.password = "password123"
+    user.password = "password1234"
   end
-  puts "✓ Test user: test@example.com / password123"
+  puts "✓ Test user: test@example.com / password1234"
 
   test_cookbook = test_user.cookbooks.personal.first
 

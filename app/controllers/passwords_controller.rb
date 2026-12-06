@@ -8,7 +8,8 @@ class PasswordsController < ApplicationController
   end
 
   def create
-    if user = User.find_by(email_address: params[:email_address])
+    email = params[:email_address]
+    if email.is_a?(String) && (user = User.find_by(email_address: email))
       PasswordsMailer.reset(user).deliver_later
     end
 
@@ -19,11 +20,34 @@ class PasswordsController < ApplicationController
   end
 
   def update
-    if params[:password].present? && @user.update(params.permit(:password, :password_confirmation))
-      @user.sessions.destroy_all
+    password_params = params.permit(:password, :password_confirmation)
+    token_valid = true
+    updated = false
+
+    @user.with_lock do
+      unless User.find_by_password_reset_token(params[:token]) == @user
+        token_valid = false
+        next
+      end
+
+      if password_params[:password].present? && @user.update(password_params)
+        @user.revoke_all_credentials!
+        updated = true
+      end
+    end
+
+    if !token_valid
+      redirect_to new_password_path, alert: t("web.flash.password_link_invalid")
+    elsif updated
+      @user.disconnect_cable_sessions!
       redirect_to new_session_path, notice: t("web.flash.password_reset")
     else
-      redirect_to edit_password_path(params[:token]), alert: t("web.flash.passwords_mismatch")
+      alert = if password_params[:password].blank? || @user.errors.of_kind?(:password_confirmation, :confirmation)
+        t("web.flash.passwords_mismatch")
+      else
+        @user.errors.full_messages.to_sentence.presence || t("web.flash.passwords_mismatch")
+      end
+      redirect_to edit_password_path(params[:token]), alert: alert
     end
   end
 

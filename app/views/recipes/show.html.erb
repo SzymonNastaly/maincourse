@@ -27,7 +27,7 @@
     <%# ---- Hero ---------------------------------------------------------- %>
     <div class="-mx-4 h-[150px] overflow-hidden md:mx-0 md:mb-[18px] md:h-[168px] md:rounded-panel"
          style="background: <%= recipe_placeholder_gradient(@recipe) %>">
-      <% if @recipe.cover_image.attached? %>
+      <% if @recipe.cover_image.attached? && @recipe.cover_image.variable? %>
         <%= image_tag @recipe.cover_image.variant(:hero), class: "size-full object-cover", alt: "" %>
       <% end %>
     </div>
@@ -127,7 +127,7 @@
             <div class="mt-6 mb-3">
               <span class="mc-section-label"><%= t("web.notes") %></span>
             </div>
-            <p class="text-[12.5px] leading-[1.62] font-light text-body italic md:text-[13px]"><%= simple_format @recipe.notes %></p>
+            <div class="text-[12.5px] leading-[1.62] font-light text-body italic whitespace-pre-line md:text-[13px]"><%= @recipe.notes %></div>
           <% end %>
         </div>
       </div>

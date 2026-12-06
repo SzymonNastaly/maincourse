@@ -1,8 +1,11 @@
-require "faraday"
+require "marcel"
 require "stringio"
 
 class RecipeImportJob < ApplicationJob
   queue_as :default
+  self.log_arguments = false
+
+  MAX_COVER_IMAGE_SIZE = 15.megabytes
 
   def perform(user_id, recipe_id, source_url)
     user = User.find_by(id: user_id)
@@ -28,7 +31,7 @@ class RecipeImportJob < ApplicationJob
         error_message: error_message, import_error_code: "import_failed"
       )
       Sentry.logger.warn("recipe.import.failure", domain: domain, channel: "url", recipe_id: recipe_id, error_code: result.error_code.to_s, error: result.error)
-      Rails.logger.error "[RecipeImportJob] Import failed for recipe #{recipe_id} (#{source_url}): #{result.error}"
+      Rails.logger.error "[RecipeImportJob] Import failed for recipe #{recipe_id} (#{sanitize_url(source_url)}): #{result.error}"
     end
   rescue => error
     if recipe
@@ -50,10 +53,6 @@ class RecipeImportJob < ApplicationJob
   end
 
   def attach_cover_image(recipe, image_url)
-    unless valid_cover_image_url?(recipe, image_url)
-      return
-    end
-
     response = cover_image_client.get(image_url)
 
     unless response.success?
@@ -61,43 +60,46 @@ class RecipeImportJob < ApplicationJob
       return
     end
 
-    content_type = response.headers["content-type"].to_s
-    unless content_type.start_with?("image/")
-      Rails.logger.info "[RecipeImportJob] Cover image invalid content type for recipe #{recipe.id}: #{content_type}"
+    if response.body.blank? || response.body.bytesize.zero?
+      Rails.logger.info "[RecipeImportJob] Cover image empty body for recipe #{recipe.id}"
       return
     end
 
-    if response.body.bytesize > 15.megabytes
-      Rails.logger.info "[RecipeImportJob] Cover image too large for recipe #{recipe.id}: #{response.body.bytesize} bytes"
+    sniffed_content_type = Marcel::MimeType.for(StringIO.new(response.body))
+    unless Recipe::ALLOWED_IMAGE_TYPES.include?(sniffed_content_type)
+      Rails.logger.info "[RecipeImportJob] Cover image disallowed sniffed type for recipe #{recipe.id}: #{sniffed_content_type}"
       return
     end
 
     filename = extract_filename(image_url)
-    recipe.cover_image.attach(
+    attached = recipe.cover_image.attach(
       io: StringIO.new(response.body),
       filename: filename,
-      content_type: content_type
+      content_type: sniffed_content_type
     )
+    unless attached
+      Rails.logger.info "[RecipeImportJob] Cover image attach failed validation for recipe #{recipe.id}: #{recipe.errors.full_messages.to_sentence}"
+    end
+  rescue RecipeImporters::SafeHttpClient::Error => error
+    Rails.logger.info "[RecipeImportJob] Skipping cover image for recipe #{recipe.id}: #{error.class} - #{error.message}"
   rescue => error
     Rails.logger.error "[RecipeImportJob] Cover image attach failed for recipe #{recipe.id}: #{error.class} - #{error.message}"
   end
 
-  def valid_cover_image_url?(recipe, image_url)
-    validation = RecipeImporters::UrlValidator.new(image_url).validate
-    return true if validation.success?
-
-    Rails.logger.info(
-      "[RecipeImportJob] Skipping cover image for recipe #{recipe.id}: #{validation.error}"
+  def cover_image_client
+    RecipeImporters::SafeHttpClient.new(
+      max_bytes: MAX_COVER_IMAGE_SIZE,
+      allowed_content_types: Recipe::ALLOWED_IMAGE_TYPES,
+      max_redirects: 5,
+      open_timeout: 5,
+      read_timeout: 10,
+      total_timeout: 15,
+      headers: { "User-Agent" => "Mozilla/5.0 (compatible; Hauptgang Recipe Importer)" }
     )
-    false
   end
 
-  def cover_image_client
-    Faraday.new do |conn|
-      conn.options.timeout = 10
-      conn.options.open_timeout = 5
-      conn.headers["User-Agent"] = "Mozilla/5.0 (compatible; Hauptgang Recipe Importer)"
-    end
+  def sanitize_url(url)
+    RecipeImporters::UrlValidator.sanitize_for_log(url)
   end
 
   def extract_filename(url)

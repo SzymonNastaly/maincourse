@@ -105,4 +105,53 @@ class DeliverPendingNotificationJobTest < ActiveSupport::TestCase
     assert_equal "2 Einträge zur Einkaufsliste hinzugefügt", alerts["device-2"][:body]
     assert_equal "Ana in „Shared“", alerts["device-2"][:title]
   end
+
+  test "delivers compact counter payloads for shopping list and meal plan activity" do
+    shopping = PendingNotification.create!(
+      cookbook: @cookbook, actor: @owner, recipient: @collab,
+      category: "shopping_list",
+      payload: { "counts" => { "shopping_added" => 4 } },
+      delivery_scheduled_at: Time.current
+    )
+    meal_plan = PendingNotification.create!(
+      cookbook: @cookbook, actor: @owner, recipient: @collab,
+      category: "meal_plan_activity",
+      payload: { "counts" => { "entry_added" => 3, "vote" => 2 } },
+      delivery_scheduled_at: Time.current
+    )
+
+    bodies = []
+    Apns::Client.stub :push, ->(**kwargs) {
+      bodies << kwargs[:aps][:alert][:body]
+      Apns::Client::Result.new(ok?: true, status: 200, reason: nil)
+    } do
+      DeliverPendingNotificationJob.new.perform(shopping.id)
+      DeliverPendingNotificationJob.new.perform(meal_plan.id)
+    end
+
+    assert_match(/Added 4 items/, bodies[0])
+    assert_match(/3 recipes/, bodies[1])
+    assert_match(/voted on 2/, bodies[1])
+  end
+
+  test "skips push delivery when recipient is no longer a cookbook member" do
+    pending = PendingNotification.create!(
+      cookbook: @cookbook, actor: @owner, recipient: @collab,
+      category: "shopping_list",
+      payload: { "counts" => { "shopping_added" => 2 } },
+      delivery_scheduled_at: Time.current
+    )
+    @cookbook.cookbook_memberships.find_by!(user: @collab).destroy!
+
+    pushed = false
+    Apns::Client.stub :push, ->(**) {
+      pushed = true
+      Apns::Client::Result.new(ok?: true, status: 200, reason: nil)
+    } do
+      DeliverPendingNotificationJob.new.perform(pending.id)
+    end
+
+    assert_not pushed
+    assert_nil PendingNotification.find_by(id: pending.id)
+  end
 end

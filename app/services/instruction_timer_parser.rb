@@ -4,6 +4,11 @@ require "schematist"
 # Returns one array of timers per step, aligned to the input, or nil when the
 # LLM call fails so the caller can leave the recipe unparsed and retry later.
 class InstructionTimerParser
+  MAX_STEPS = 100
+  MAX_STEP_LENGTH = 2_000
+  MAX_TOTAL_CHARS = 15_000
+  MAX_LOG_ERROR_LENGTH = 200
+
   class TimerListSchema < Schematist::Schema
     array :timers, of: Llm::TimerSchema, description: "Every timer found in the steps, in order of appearance. Empty when there are none."
   end
@@ -17,36 +22,57 @@ class InstructionTimerParser
   end
 
   def call
-    return @steps.map { [] } if @steps.all?(&:blank?)
+    bounded = bounded_step_lines
+    return @steps.map { [] } if bounded.empty? || @steps.first(bounded.length).all?(&:blank?)
 
-    response = call_llm
+    response = call_llm(bounded)
     by_step = Array(response.parsed&.fetch("timers", nil)).select { |entry| entry.is_a?(Hash) }.group_by { |entry| entry["step"] }
-    @steps.each_with_index.map { |step, index| validate(step, by_step.fetch(index + 1, [])) }
+    @steps.each_with_index.map do |step, index|
+      next [] if index >= bounded.length
+
+      validate(step, by_step.fetch(index + 1, []))
+    end
   rescue Faraday::TimeoutError, Faraday::ConnectionFailed => e
-    Rails.logger.warn "[InstructionTimerParser] timeout: #{e.message}"
+    Rails.logger.warn "[InstructionTimerParser] timeout: #{safe_error_message(e)}"
     nil
   rescue RubyLLM::Error => e
-    Rails.logger.warn "[InstructionTimerParser] LLM error: #{e.message}"
+    Rails.logger.warn "[InstructionTimerParser] LLM error: #{safe_error_message(e)}"
     nil
   rescue StandardError => e
-    Rails.logger.warn "[InstructionTimerParser] unexpected: #{e.class}: #{e.message}"
+    Rails.logger.warn "[InstructionTimerParser] unexpected: #{e.class}: #{safe_error_message(e)}"
     nil
   end
 
   private
 
-  def call_llm
-    Llm::Chat.build.with_schema(TimerListSchema).ask(prompt)
+  def bounded_step_lines
+    lines = []
+    total_chars = 0
+
+    @steps.first(MAX_STEPS).each_with_index do |step, index|
+      normalized = step.gsub(/\s*\R\s*/, " ")[0, MAX_STEP_LENGTH]
+      line = "#{index + 1}. #{normalized}"
+      addition = lines.empty? ? line.length : line.length + 1
+      break if total_chars + addition > MAX_TOTAL_CHARS
+
+      lines << line
+      total_chars += addition
+    end
+
+    lines
   end
 
-  def prompt
-    numbered = @steps.each_with_index.map { |step, index| "#{index + 1}. #{step.gsub(/\s*\n\s*/, " ")}" }
+  def call_llm(lines)
+    Llm::Chat.build.with_schema(TimerListSchema).ask(prompt(lines))
+  end
+
+  def prompt(lines)
     <<~PROMPT
       #{Llm::TimerInstructions.prompt}
 
       Steps:
       ---
-      #{numbered.join("\n")}
+      #{lines.join("\n")}
       ---
     PROMPT
   end
@@ -97,5 +123,9 @@ class InstructionTimerParser
       "label" => entry["label"].to_s.squish.truncate(Llm::TimerInstructions::MAX_LABEL_LENGTH, omission: "").presence,
       "per_side" => entry["per_side"] == true
     }
+  end
+
+  def safe_error_message(error)
+    error.message.to_s.squish.truncate(MAX_LOG_ERROR_LENGTH)
   end
 end

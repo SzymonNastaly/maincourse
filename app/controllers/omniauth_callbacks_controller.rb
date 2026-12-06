@@ -6,9 +6,11 @@ class OmniauthCallbacksController < ApplicationController
   def create
     auth = request.env.fetch("omniauth.auth")
     provider = normalized_provider(auth.provider)
-    android_transaction = request.env.fetch("omniauth.params", {})["android_transaction"]
-    if provider == "apple" && android_transaction.present?
-      return complete_android_apple_handoff(auth, android_transaction)
+    omniauth_params = request.env.fetch("omniauth.params", {})
+    apple_flow = request.env["maincourse.apple_oauth_flow"]
+    if provider == "apple" && (apple_flow&.dig("flow") == "android" || omniauth_params.key?("android_transaction"))
+      handle = apple_flow&.dig("android_transaction") || omniauth_params["android_transaction"]
+      return complete_android_apple_handoff(auth, handle)
     end
 
     refresh_token = apple_client_id = nil
@@ -40,7 +42,7 @@ class OmniauthCallbacksController < ApplicationController
     Rails.error.report(error, handled: true, context: { provider: })
     redirect_to new_session_path, alert: t("web.flash.provider_unavailable")
   rescue KeyError, Oauth::Error, ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => error
-    Rails.logger.info("OAuth callback failed: #{error.message}")
+    Rails.logger.info("OAuth callback failed provider=#{provider || "unknown"} error_class=#{error.class.name}")
     redirect_to new_session_path, alert: t("web.flash.provider_failed")
   ensure
     if provider == "apple" && refresh_token.present? && apple_client_id.present? && !identity_persisted

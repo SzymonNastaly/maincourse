@@ -117,6 +117,32 @@ class RecipeImporterTest < ActiveSupport::TestCase
     assert_not_requested metadata
   end
 
+  test "returns response_too_large when page exceeds 5MB" do
+    stub_request(:get, "https://example.com/huge")
+      .to_return(
+        status: 200,
+        body: "x",
+        headers: { "Content-Type" => "text/html", "Content-Length" => (6.megabytes).to_s }
+      )
+
+    result = RecipeImporter.new("https://example.com/huge").import
+
+    assert_not result.success?
+    assert_equal :response_too_large, result.error_code
+  end
+
+  test "returns too_many_redirects when redirect chain exceeds limit" do
+    6.times do |i|
+      stub_request(:get, "https://example.com/hop#{i}")
+        .to_return(status: 302, headers: { "Location" => "https://example.com/hop#{i + 1}" })
+    end
+
+    result = RecipeImporter.new("https://example.com/hop0").import
+
+    assert_not result.success?
+    assert_equal :too_many_redirects, result.error_code
+  end
+
   # ===================
   # EXTRACTION FLOW TESTS
   # ===================

@@ -16,3 +16,12 @@ production:
   evaluate_lifecycle_notifications:
     class: EvaluateLifecycleNotificationsJob
     schedule: every hour at minute 5
+  prune_expired_used_oauth_tokens:
+    command: "UsedOauthToken.where('expires_at < ?', Time.current).delete_all"
+    schedule: every hour at minute 20
+  prune_old_revenuecat_webhook_events:
+    command: "RevenuecatWebhookEvent.where('created_at < ?', 90.days.ago).delete_all"
+    schedule: at 3:30am every day
+  revoke_pending_apple_tokens:
+    class: RevokeAppleTokensJob
+    schedule: every hour at minute 35

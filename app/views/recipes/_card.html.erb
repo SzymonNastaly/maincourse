@@ -3,7 +3,7 @@
   <%= link_to recipe, class: "flex flex-col gap-2.5", data: { testid: "recipe-link-#{recipe.id}" } do %>
     <div class="relative h-28 overflow-hidden rounded-card md:h-32"
          style="background: <%= recipe_placeholder_gradient(recipe) %>">
-      <% if recipe.cover_image.attached? %>
+      <% if recipe.cover_image.attached? && recipe.cover_image.variable? %>
         <%= image_tag recipe.cover_image.variant(:card),
                       class: "size-full object-cover",
                       alt: "",

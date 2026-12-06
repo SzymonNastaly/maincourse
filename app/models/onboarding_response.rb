@@ -1,17 +1,23 @@
 class OnboardingResponse < ApplicationRecord
+  class AlreadyClaimed < StandardError; end
+
   belongs_to :user, optional: true
 
   validates :device_id, presence: true, uniqueness: true
 
-  # Upsert answers for the given device_id, merging into any existing record.
+  # Upsert answers for the given device_id, merging into any existing unclaimed record.
   def self.record!(device_id:, answers:)
     id = device_id.to_s.strip
     raise ArgumentError, "device_id is required" if id.blank?
 
-    record = find_or_initialize_by(device_id: id)
-    record.answers = (record.answers || {}).merge(answers.to_h)
-    record.save!
-    record
+    transaction do
+      record = lock.find_or_initialize_by(device_id: id)
+      raise AlreadyClaimed, "Onboarding response is already linked to an account" if record.persisted? && record.user_id.present?
+
+      record.answers = (record.answers || {}).merge(answers.to_h)
+      record.save!
+      record
+    end
   end
 
   # Attach any prior anonymous response for this device to the given user.

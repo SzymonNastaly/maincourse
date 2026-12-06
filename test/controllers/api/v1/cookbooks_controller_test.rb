@@ -97,9 +97,11 @@ class Api::V1::CookbooksControllerTest < ActionDispatch::IntegrationTest
     assert_equal 0, @user.personal_cookbook.recipes.count
   end
 
-  test "create with move_personal_recipes moves shopping list items too" do
+  test "create with move_personal_recipes moves shopping list items and meal plans too" do
     personal_item_count = @user.personal_cookbook.shopping_list_items.count
+    personal_plan_count = @user.personal_cookbook.meal_plans.count
     assert personal_item_count > 0
+    assert personal_plan_count > 0
 
     post api_v1_cookbooks_url,
       params: { name: "Family Recipes", move_personal_recipes: true },
@@ -107,7 +109,10 @@ class Api::V1::CookbooksControllerTest < ActionDispatch::IntegrationTest
       as: :json
 
     assert_response :created
+    shared = Cookbook.find(response.parsed_body["id"])
     assert_equal 0, @user.personal_cookbook.shopping_list_items.count
+    assert_equal 0, @user.personal_cookbook.meal_plans.count
+    assert_equal personal_plan_count, shared.meal_plans.count
   end
 
   # ===================
@@ -164,16 +169,22 @@ class Api::V1::CookbooksControllerTest < ActionDispatch::IntegrationTest
   # LEAVE
   # ===================
 
-  test "leave removes collaborator membership" do
+  test "leave removes collaborator membership and pending notifications" do
     shared = Cookbook.create!(name: "Shared", personal: false)
     CookbookMembership.create!(cookbook: shared, user: @other_user, role: :owner)
     CookbookMembership.create!(cookbook: shared, user: @user, role: :collaborator)
+    PendingNotification.create!(
+      cookbook: shared, actor: @other_user, recipient: @user,
+      category: "shopping_list", payload: { "counts" => { "shopping_added" => 1 } },
+      delivery_scheduled_at: 5.minutes.from_now
+    )
 
     post leave_api_v1_cookbook_url(shared), headers: @auth_headers, as: :json
 
     assert_response :no_content
     assert_not CookbookMembership.exists?(user: @user, cookbook: shared)
     assert Cookbook.exists?(shared.id), "Cookbook should still exist"
+    assert_equal 0, PendingNotification.where(cookbook: shared, recipient: @user).count
   end
 
   test "leave returns 422 for owner" do

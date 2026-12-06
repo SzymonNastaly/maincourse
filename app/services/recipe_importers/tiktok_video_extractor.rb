@@ -1,6 +1,5 @@
 require "json"
 require "faraday"
-require "faraday/follow_redirects"
 
 module RecipeImporters
   # Extracts recipe data from TikTok video and photo posts via oEmbed.
@@ -8,6 +7,8 @@ module RecipeImporters
     Result = RecipeImporter::Result
 
     OEMBED_ENDPOINT = "https://www.tiktok.com/oembed"
+    OEMBED_MAX_RESPONSE_SIZE = 1.megabyte
+    SHORTLINK_MAX_RESPONSE_SIZE = 5.megabytes
     REDIRECT_LIMIT = 5
     SHORTLINK_HOSTS = %w[vm.tiktok.com vt.tiktok.com].freeze
     USER_AGENT = "Mozilla/5.0 (compatible; Hauptgang TikTok Importer)"
@@ -55,10 +56,12 @@ module RecipeImporters
       failure("Invalid TikTok response", :tiktok_invalid_response)
     rescue FetchFailed
       failure("Could not fetch TikTok data", :tiktok_fetch_failed)
-    rescue Faraday::TimeoutError
+    rescue SafeHttpClient::TimeoutError, Faraday::TimeoutError
       failure("TikTok import timed out", :tiktok_timeout)
     rescue Faraday::ConnectionFailed
       failure("Could not connect to TikTok importer", :tiktok_connection_failed)
+    rescue SafeHttpClient::Error
+      failure("Could not fetch TikTok data", :tiktok_fetch_failed)
     rescue StandardError => error
       Rails.logger.error "[TikTokVideoExtractor] Unexpected error for #{sanitized_url}: #{error.class} - #{error.message}"
       failure("TikTok import failed", :tiktok_fetch_failed)
@@ -112,28 +115,32 @@ module RecipeImporters
     end
 
     def try_fetch_oembed_item(candidate_url)
-      response = @http_client.get(OEMBED_ENDPOINT) do |req|
-        req.params["url"] = candidate_url
+      response = if @http_client.is_a?(SafeHttpClient)
+        @http_client.get(OEMBED_ENDPOINT, params: { "url" => candidate_url })
+      else
+        @http_client.get(OEMBED_ENDPOINT) do |req|
+          req.params["url"] = candidate_url
+        end
       end
 
       unless response.success?
         status = response.status
         error = FetchFailed.new("HTTP #{status}")
-        Rails.logger.info "[TikTokVideoExtractor] HTTP #{status} for #{candidate_url}"
+        Rails.logger.info "[TikTokVideoExtractor] HTTP #{status} for #{UrlValidator.sanitize_for_log(candidate_url)}"
         return [ nil, error ]
       end
 
       item = JSON.parse(response.body)
       unless item.is_a?(Hash)
         error = InvalidResponse.new("Unexpected response shape")
-        Rails.logger.info "[TikTokVideoExtractor] Unexpected response shape for #{candidate_url}"
+        Rails.logger.info "[TikTokVideoExtractor] Unexpected response shape for #{UrlValidator.sanitize_for_log(candidate_url)}"
         return [ nil, error ]
       end
 
       [ item, nil ]
     rescue JSON::ParserError => error
       invalid_response = InvalidResponse.new(error.message)
-      Rails.logger.info "[TikTokVideoExtractor] Invalid JSON for #{candidate_url}: #{error.message}"
+      Rails.logger.info "[TikTokVideoExtractor] Invalid JSON for #{UrlValidator.sanitize_for_log(candidate_url)}: #{error.message}"
       [ nil, invalid_response ]
     end
 
@@ -142,44 +149,45 @@ module RecipeImporters
       return nil unless SHORTLINK_HOSTS.include?(uri.host.to_s.downcase)
 
       response = @redirect_client.get(sanitized_url)
-      resolved_url = response.env.url&.to_s
+      resolved_url = response.respond_to?(:final_url) ? response.final_url : response.env.url&.to_s
       return nil if resolved_url.blank? || resolved_url == sanitized_url
 
       validation = UrlValidator.new(resolved_url).validate
       unless validation.success? && self.class.post_type_for_url(resolved_url) == :post
-        Rails.logger.info "[TikTokVideoExtractor] Ignoring redirect target #{resolved_url}: #{validation.error || 'unsupported path'}"
+        Rails.logger.info "[TikTokVideoExtractor] Ignoring redirect target #{UrlValidator.sanitize_for_log(resolved_url)}: #{validation.error || 'unsupported path'}"
         return nil
       end
 
-      URI.parse(resolved_url).tap { |resolved_uri| resolved_uri.query = nil; resolved_uri.fragment = nil }.to_s
-    rescue Faraday::Error, URI::InvalidURIError => error
+      UrlValidator.sanitize_for_log(resolved_url)
+    rescue SafeHttpClient::Error, Faraday::Error, URI::InvalidURIError => error
       Rails.logger.info "[TikTokVideoExtractor] Could not resolve short URL #{sanitized_url}: #{error.class}"
       nil
     end
 
     def build_http_client
-      Faraday.new do |conn|
-        options = conn.options
-        options.timeout = 10
-        options.open_timeout = 5
-        conn.headers["User-Agent"] = USER_AGENT
-      end
+      SafeHttpClient.new(
+        max_bytes: OEMBED_MAX_RESPONSE_SIZE,
+        max_redirects: 2,
+        open_timeout: 5,
+        read_timeout: 10,
+        total_timeout: 15,
+        headers: { "User-Agent" => USER_AGENT }
+      )
     end
 
     def build_redirect_client
-      Faraday.new do |conn|
-        options = conn.options
-        options.timeout = 10
-        options.open_timeout = 5
-        conn.headers["User-Agent"] = USER_AGENT
-        conn.response :follow_redirects, limit: REDIRECT_LIMIT, callback: UrlValidator::REJECT_UNSAFE_REDIRECT
-      end
+      SafeHttpClient.new(
+        max_bytes: SHORTLINK_MAX_RESPONSE_SIZE,
+        max_redirects: REDIRECT_LIMIT,
+        open_timeout: 5,
+        read_timeout: 10,
+        total_timeout: 15,
+        headers: { "User-Agent" => USER_AGENT }
+      )
     end
 
     def sanitized_url
-      URI.parse(@url).tap { |uri| uri.query = nil; uri.fragment = nil }.to_s
-    rescue URI::InvalidURIError
-      "[invalid URL]"
+      UrlValidator.sanitize_for_log(@url)
     end
 
     def failure(message, code)

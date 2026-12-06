@@ -55,19 +55,63 @@ class Api::V1::AccountsControllerTest < ActionDispatch::IntegrationTest
     assert_not @user.reload.lifecycle_notifications_enabled
   end
 
-  test "destroy deletes the account and cascades data" do
+  test "destroy deletes the account, cascades data, and queues durable Apple token revocation" do
     user_id = @user.id
     personal_cookbook_id = @user.personal_cookbook.id
-    revoked_user = nil
+    Identity.create!(
+      user: @user,
+      provider: "apple",
+      uid: "api-delete-apple-uid",
+      email: @user.email_address,
+      apple_refresh_tokens: { "app.hauptgang.ios" => "ios-delete-refresh-token" }
+    )
+    events = []
+    fake_client = Object.new
+    fake_client.define_singleton_method(:revoke!) do |refresh_token:, client_id:|
+      events << [ :revoked, User.exists?(user_id), { refresh_token:, client_id: } ]
+      true
+    end
 
-    Oauth::AppleTokenRevoker.stub(:call, ->(user) { revoked_user = user }) do
-      delete api_v1_account_url, headers: @auth_headers, as: :json
+    assert_difference "PendingAppleRevocation.count", 1 do
+      assert_enqueued_with(job: RevokeAppleTokensJob) do
+        delete api_v1_account_url, headers: @auth_headers, as: :json
+      end
     end
 
     assert_response :no_content
-    assert_equal @user, revoked_user
     assert_nil User.find_by(id: user_id)
     assert_nil Cookbook.find_by(id: personal_cookbook_id)
+
+    Oauth::AppleClient.stub(:new, fake_client) do
+      perform_enqueued_jobs only: RevokeAppleTokensJob
+    end
+
+    assert_equal [
+      [ :revoked, false, { refresh_token: "ios-delete-refresh-token", client_id: "app.hauptgang.ios" } ]
+    ], events
+    assert_equal 0, PendingAppleRevocation.count
+  end
+
+  test "failed destroy does not record pending Apple revocations" do
+    Identity.create!(
+      user: @user,
+      provider: "apple",
+      uid: "api-failed-delete-apple-uid",
+      email: @user.email_address,
+      apple_refresh_tokens: { "app.hauptgang.ios" => "must-not-revoke-api-token" }
+    )
+
+    assert_no_difference "PendingAppleRevocation.count" do
+      assert_no_enqueued_jobs only: RevokeAppleTokensJob do
+        with_failing_user_destroy do
+          assert_raises(ActiveRecord::RecordNotDestroyed) do
+            delete api_v1_account_url, headers: @auth_headers, as: :json
+          end
+        end
+      end
+    end
+
+    assert User.exists?(@user.id)
   end
 
   test "destroy revokes the api token" do
@@ -83,4 +127,13 @@ class Api::V1::AccountsControllerTest < ActionDispatch::IntegrationTest
     delete api_v1_account_url, as: :json
     assert_response :unauthorized
   end
+
+  private
+    def with_failing_user_destroy
+      original = User.instance_method(:destroy!)
+      User.define_method(:destroy!) { raise ActiveRecord::RecordNotDestroyed.new("boom", self) }
+      yield
+    ensure
+      User.define_method(:destroy!, original)
+    end
 end

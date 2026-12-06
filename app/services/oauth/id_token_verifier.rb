@@ -12,6 +12,9 @@ module Oauth
     }.freeze
     CLOCK_SKEW = 60
     JWKS_TTL = 1.hour
+    JWKS_REFRESH_COOLDOWN = 60.seconds
+    JWKS_OPEN_TIMEOUT = 5
+    JWKS_READ_TIMEOUT = 5
 
     def self.verify!(provider:, token:, audiences:, nonce:)
       new(provider:, token:, audiences:, nonce:).verify!
@@ -36,7 +39,9 @@ module Oauth
         uid: payload.fetch("sub"),
         email: payload.fetch("email"),
         email_verified: truthy?(payload["email_verified"]),
-        name: payload["name"]
+        name: payload["name"],
+        exp: payload.fetch("exp").to_i,
+        jti: payload["jti"]
       }
     rescue JWT::DecodeError, KeyError => error
       raise Error, "Invalid identity token: #{error.message}"
@@ -59,7 +64,13 @@ module Oauth
 
       def validate_claims!(payload, configuration)
         raise Error, "Invalid token issuer" unless configuration[:issuers].include?(payload["iss"])
-        raise Error, "Invalid token audience" if (Array(payload["aud"]) & audiences).empty?
+
+        token_audiences = Array(payload["aud"])
+        raise Error, "Invalid token audience" if (token_audiences & audiences).empty?
+        if token_audiences.length > 1 && !audiences.include?(payload["azp"])
+          raise Error, "Invalid token authorized party"
+        end
+
         raise Error, "Invalid token subject" if payload["sub"].blank?
         raise Error, "Provider did not return an email" if payload["email"].blank?
         raise Error, "Provider did not verify the email" unless truthy?(payload["email_verified"])
@@ -73,24 +84,88 @@ module Oauth
 
       def jwks_loader(configuration)
         lambda do |options|
-          Rails.cache.delete(cache_key) if options[:invalidate]
-          jwks(configuration)
+          if options[:invalidate]
+            refresh_jwks(configuration)
+          else
+            cached_or_fetched_jwks(configuration)
+          end
         end
       end
 
-      def jwks(configuration)
-        Rails.cache.fetch(cache_key, expires_in: JWKS_TTL) do
-          response = Faraday.get(configuration[:jwks_url])
-          raise UnavailableError, "Could not fetch provider signing keys" unless response.success?
+      def cached_or_fetched_jwks(configuration)
+        cached = Rails.cache.read(cache_key)
+        return cached if cached.present?
 
-          JSON.parse(response.body)
+        fetch_claimed = Rails.cache.write(
+          cold_fetch_cooldown_key,
+          true,
+          unless_exist: true,
+          expires_in: JWKS_REFRESH_COOLDOWN
+        )
+        unless fetch_claimed
+          cached = Rails.cache.read(cache_key)
+          return cached if cached.present?
+
+          raise UnavailableError, "Provider signing keys are temporarily unavailable"
         end
-      rescue Faraday::Error, JSON::ParserError => error
+
+        fetched = fetch_jwks!(configuration)
+        Rails.cache.write(cache_key, fetched, expires_in: JWKS_TTL)
+        Rails.cache.delete(cold_fetch_cooldown_key)
+        fetched
+      end
+
+      def refresh_jwks(configuration)
+        cached = Rails.cache.read(cache_key)
+        cooldown_claimed = Rails.cache.write(
+          refresh_cooldown_key,
+          true,
+          unless_exist: true,
+          expires_in: JWKS_REFRESH_COOLDOWN
+        )
+        return cached if !cooldown_claimed && cached.present?
+
+        fetched = fetch_jwks!(configuration)
+        Rails.cache.write(cache_key, fetched, expires_in: JWKS_TTL)
+        fetched
+      rescue UnavailableError
+        return cached if cached.present?
+
+        raise
+      end
+
+      def fetch_jwks!(configuration)
+        response = jwks_connection.get(configuration[:jwks_url])
+        raise UnavailableError, "Could not fetch provider signing keys" unless response.success?
+
+        parsed = JSON.parse(response.body)
+        unless parsed.is_a?(Hash) && parsed["keys"].is_a?(Array) && parsed["keys"].any?
+          raise UnavailableError, "Provider signing keys response was invalid"
+        end
+
+        JWT::JWK::Set.new(parsed)
+        parsed
+      rescue Faraday::Error, JSON::ParserError, JWT::JWKError => error
         raise UnavailableError, "Could not fetch provider signing keys: #{error.message}"
+      end
+
+      def jwks_connection
+        Faraday.new do |faraday|
+          faraday.options.open_timeout = JWKS_OPEN_TIMEOUT
+          faraday.options.timeout = JWKS_READ_TIMEOUT
+        end
       end
 
       def cache_key
         "oauth/#{provider}/jwks"
+      end
+
+      def refresh_cooldown_key
+        "oauth/#{provider}/jwks_refresh_cooldown"
+      end
+
+      def cold_fetch_cooldown_key
+        "oauth/#{provider}/jwks_cold_fetch_cooldown"
       end
 
       def truthy?(value)

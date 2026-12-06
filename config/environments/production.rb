@@ -55,6 +55,11 @@ Rails.application.configure do
   # Single-line JSON request logs via lograge
   config.lograge.enabled = true
   config.lograge.formatter = Lograge::Formatters::Json.new
+  config.lograge.before_format = lambda do |data, _payload|
+    data[:path] = LogPathScrubber.scrub_path(data[:path]) if data[:path]
+    data[:location] = LogPathScrubber.scrub_path(data[:location]) if data[:location]
+    data
+  end
 
   # Prevent health checks from clogging up the logs.
   config.silence_healthcheck_path = "/up"

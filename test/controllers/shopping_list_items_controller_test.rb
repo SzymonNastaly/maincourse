@@ -98,6 +98,21 @@ class ShoppingListItemsControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to shopping_list_items_path
   end
 
+  test "index does not disclose source_recipe name from another cookbook" do
+    other_recipe = recipes(:two)
+    @cookbook.shopping_list_items.create!(
+      name: "Secret Ingredient",
+      client_id: SecureRandom.uuid,
+      source_recipe_id: other_recipe.id
+    )
+
+    get shopping_list_items_path
+
+    assert_response :success
+    assert_match "Secret Ingredient", response.body
+    assert_no_match other_recipe.name, response.body
+  end
+
   test "destroy_all leaves other cookbooks alone" do
     other = cookbooks(:two_personal).shopping_list_items.create!(
       name: "Theirs", client_id: SecureRandom.uuid

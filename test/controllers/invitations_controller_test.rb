@@ -14,6 +14,8 @@ class InvitationsControllerTest < ActionDispatch::IntegrationTest
     get invite_path(@invitation.token)
 
     assert_response :success
+    assert_equal "no-store", response.headers["Cache-Control"]
+    assert_equal "no-referrer", response.headers["Referrer-Policy"]
     assert_match "Our Kitchen", response.body
     assert_match @inviter.email_address, response.body
     assert_select "a[href=?]", new_session_path
@@ -41,12 +43,25 @@ class InvitationsControllerTest < ActionDispatch::IntegrationTest
     assert_select "h1", text: "This invitation doesn't exist"
   end
 
-  test "shows an expired invitation" do
+  test "shows an expired invitation without exposing inviter email" do
     @invitation.update!(expires_at: 1.day.ago)
 
     get invite_path(@invitation.token)
 
+    assert_equal "no-store", response.headers["Cache-Control"]
+    assert_equal "no-referrer", response.headers["Referrer-Policy"]
     assert_match "expired", response.body
+    assert_no_match @inviter.email_address, response.body
+  end
+
+  test "shows accepted or rejected invitations without exposing inviter email" do
+    @invitation.accepted!
+    get invite_path(@invitation.token)
+    assert_no_match @inviter.email_address, response.body
+
+    @invitation.rejected!
+    get invite_path(@invitation.token)
+    assert_no_match @inviter.email_address, response.body
   end
 
   test "blocks joining when the user already has a shared cookbook" do
@@ -123,6 +138,16 @@ class InvitationsControllerTest < ActionDispatch::IntegrationTest
     post reject_invite_path(@invitation.token)
 
     assert @invitation.reload.rejected?
+    assert_redirected_to recipes_path
+  end
+
+  test "declining does not overwrite an expired invitation" do
+    @invitation.update!(expires_at: 1.day.ago)
+    sign_in_as @invitee
+
+    post reject_invite_path(@invitation.token)
+
+    assert @invitation.reload.pending?
     assert_redirected_to recipes_path
   end
 end

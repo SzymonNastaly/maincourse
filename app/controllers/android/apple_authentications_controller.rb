@@ -25,6 +25,10 @@ module Android
     def cancel
       return render_unavailable unless load_transaction
 
+      @transaction.with_lock do
+        @transaction.update!(consumed_at: Time.current) if @transaction.consumed_at.nil?
+      end
+
       redirect_with_error("cancelled")
     end
 

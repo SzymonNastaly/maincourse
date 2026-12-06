@@ -23,7 +23,7 @@ class ProControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "a free user sees how many imports are left" do
-    cookbooks(:one_personal).recipes.create!(name: "Imported", user: @user, import_status: :completed)
+    @user.recipe_import_events.create!(source_type: "url")
 
     get pro_path
 

@@ -87,6 +87,53 @@ class EnrichShoppingListItemsJobTest < ActiveSupport::TestCase
     end
   end
 
+  test "processes ids in bounded MAX_ITEMS_PER_CALL chunks" do
+    total = EnrichShoppingListItemsJob::MAX_ITEMS_PER_CALL + 5
+    items = (1..total).map do |i|
+      ShoppingListItem.create!(
+        cookbook: cookbooks(:one_personal),
+        user: users(:one),
+        client_id: "chunk-#{i}",
+        name: "Ingredient #{i}"
+      )
+    end
+
+    chunk_sizes = []
+    parser = lambda do |inputs|
+      chunk_sizes << inputs.size
+      inputs.map { |raw| hit("salt", "pantry").merge(raw: raw) }
+    end
+
+    IngredientParser.stub(:call, parser) do
+      EnrichShoppingListItemsJob.perform_now(items.map(&:id))
+    end
+
+    assert_equal [ EnrichShoppingListItemsJob::MAX_ITEMS_PER_CALL, 5 ], chunk_sizes
+    assert_equal total, ShoppingListItem.where(id: items.map(&:id), enrichment_version: @version).count
+  end
+
+  test "bounds incomplete error messages when many items fall back" do
+    count = EnrichShoppingListItemsJob::MAX_INCOMPLETE_IDS_IN_ERROR + 10
+    items = (1..count).map do |i|
+      ShoppingListItem.create!(
+        cookbook: cookbooks(:one_personal),
+        user: users(:one),
+        client_id: "fail-#{i}",
+        name: "Missing #{i}"
+      )
+    end
+
+    job = EnrichShoppingListItemsJob.new
+    error = assert_raises(EnrichShoppingListItemsJob::IncompleteEnrichment) do
+      stub_parser({}) { job.perform(items.map(&:id)) }
+    end
+
+    assert_includes error.message, "#{count} item(s)"
+    assert_includes error.message, "(#{count} total)"
+    assert_not_includes error.message, items.last.id.to_s
+    assert_operator error.message.length, :<=, EnrichShoppingListItemsJob::MAX_LOG_ERROR_LENGTH
+  end
+
   private
 
   def hit(canonical_name, category)

@@ -11,24 +11,36 @@ module RecipeImporters
 
       assert result.success?
       assert_nil result.error
+      assert_equal "93.184.216.34", result.resolved_ip
     end
 
     test "accepts valid https URL" do
       result = validate_url("https://example.com/recipe", resolve_to: "93.184.216.34")
 
       assert result.success?
+      assert_equal "93.184.216.34", result.resolved_ip
     end
 
-    test "accepts URL with allowed port 8080" do
+    test "Result keeps backwards compatibility when constructed without resolved_ip" do
+      result = UrlValidator::Result.new(success?: true, error: nil)
+
+      assert result.success?
+      assert_nil result.error
+      assert_nil result.resolved_ip
+    end
+
+    test "rejects port 8080" do
       result = validate_url("https://example.com:8080/recipe", resolve_to: "93.184.216.34")
 
-      assert result.success?
+      assert_not result.success?
+      assert_match(/port 8080 is not allowed/i, result.error)
     end
 
-    test "accepts URL with allowed port 8443" do
+    test "rejects port 8443" do
       result = validate_url("https://example.com:8443/recipe", resolve_to: "93.184.216.34")
 
-      assert result.success?
+      assert_not result.success?
+      assert_match(/port 8443 is not allowed/i, result.error)
     end
 
     # ===================
@@ -192,6 +204,57 @@ module RecipeImporters
 
       assert_not result.success?
       assert_match(/private or internal/i, result.error)
+    end
+
+    test "rejects 0.0.0.0/8 addresses" do
+      result = validate_url("http://0.1.2.3/admin", resolve_to: "0.1.2.3")
+
+      assert_not result.success?
+      assert_match(/private or internal/i, result.error)
+    end
+
+    test "rejects expanded reserved, multicast, benchmarking, NAT64, 6to4, Teredo, and discard ranges" do
+      blocked_ips = %w[
+        192.0.0.1
+        198.18.0.1
+        224.0.0.1
+        240.0.0.1
+        ::
+        fec0::1
+        ff02::1
+        64:ff9b::127.0.0.1
+        64:ff9b:1::1
+        2002:7f00:1::
+        2001::1
+        100::1
+      ]
+
+      blocked_ips.each do |ip|
+        result = validate_url("https://example.com/", resolve_to: ip)
+
+        assert_not result.success?, "Expected #{ip} to be rejected"
+        assert_match(/private or internal/i, result.error)
+      end
+    end
+
+    test "rejects trailing dot on blocked hostnames" do
+      %w[
+        http://localhost./admin
+        http://app.localhost./admin
+        http://server.local./admin
+        http://api.internal./admin
+      ].each do |url|
+        result = UrlValidator.new(url).validate
+
+        assert_not result.success?, "Expected #{url} to be rejected"
+        assert_match(/hostname is not allowed/i, result.error)
+      end
+    end
+
+    test "sanitize_for_log strips query, fragment, and userinfo" do
+      sanitized = UrlValidator.sanitize_for_log("https://user:secret@example.com/recipe?token=abc#section")
+
+      assert_equal "https://example.com/recipe", sanitized
     end
 
     # ===================

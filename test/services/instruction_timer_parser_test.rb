@@ -94,6 +94,78 @@ class InstructionTimerParserTest < ActiveSupport::TestCase
     assert_nil InstructionTimerParser.call([ "Simmer 10 minutes." ])
   end
 
+  test "truncates overly long steps in the prompt while validating timers in the prefix" do
+    long_step = "Simmer for 10 minutes. " + ("x" * 2_500)
+    stub_timers([ timer(step: 1, text: "10 minutes", min: 600, max: 600, label: "Simmer") ])
+
+    result = InstructionTimerParser.call([ long_step ])
+
+    assert_equal [ "10 minutes" ], result.sole.map { |t| t["text"] }
+    assert_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT) do |req|
+      content = JSON.parse(req.body).dig("messages", -1, "content")
+      steps_section = content[/Steps:\n---\n(.*)\n---/m, 1]
+      steps_section.length <= ("1. ".length + InstructionTimerParser::MAX_STEP_LENGTH) &&
+        !steps_section.include?("x" * 2_100)
+    end
+  end
+
+  test "caps steps sent to the LLM at MAX_STEPS and returns empty arrays for overflow steps" do
+    total = InstructionTimerParser::MAX_STEPS + 5
+    steps = (1..total).map { |i| "Step #{i}: simmer 5 minutes." }
+
+    stub_timers([
+      timer(step: 1, text: "5 minutes", min: 300, max: 300, label: "Simmer"),
+      timer(step: InstructionTimerParser::MAX_STEPS + 1, text: "5 minutes", min: 300, max: 300, label: "Overflow")
+    ])
+
+    result = InstructionTimerParser.call(steps)
+
+    assert_equal total, result.length
+    assert_equal [ "5 minutes" ], result.first.map { |t| t["text"] }
+    assert_equal [], result[InstructionTimerParser::MAX_STEPS]
+    assert_equal [], result.last
+
+    assert_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT) do |req|
+      content = JSON.parse(req.body).dig("messages", -1, "content")
+      content.include?("#{InstructionTimerParser::MAX_STEPS}. Step #{InstructionTimerParser::MAX_STEPS}:") &&
+        !content.include?("#{InstructionTimerParser::MAX_STEPS + 1}. Step #{InstructionTimerParser::MAX_STEPS + 1}:")
+    end
+  end
+
+  test "caps total prompt characters at MAX_TOTAL_CHARS and returns empty arrays for overflow steps" do
+    steps = (1..10).map { |i| "Step #{i}: boil 10 minutes. " + ("a" * 1_950) }
+    stub_timers([
+      timer(step: 1, text: "10 minutes", min: 600, max: 600, label: "Boil"),
+      timer(step: 10, text: "10 minutes", min: 600, max: 600, label: "Overflow")
+    ])
+
+    result = InstructionTimerParser.call(steps)
+
+    assert_equal 10, result.length
+    assert_equal [ "10 minutes" ], result.first.map { |t| t["text"] }
+    assert_equal [], result.last
+
+    assert_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT) do |req|
+      content = JSON.parse(req.body).dig("messages", -1, "content")
+      steps_section = content[/Steps:\n---\n(.*)\n---/m, 1]
+      steps_section.length <= InstructionTimerParser::MAX_TOTAL_CHARS &&
+        !steps_section.include?("10. Step 10:")
+    end
+  end
+
+  test "truncates oversized error messages when logging failures" do
+    huge_message = "upstream failure " + ("y" * 1_000)
+    stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT).to_raise(Faraday::TimeoutError.new(huge_message))
+
+    logged = []
+    Rails.logger.stub(:warn, ->(msg) { logged << msg }) do
+      assert_nil InstructionTimerParser.call([ "Simmer 10 minutes." ])
+    end
+
+    assert_equal 1, logged.size
+    assert_operator logged.first.length, :<, 300
+  end
+
   private
 
   def timer(step:, text:, min:, max:, label: "Cook", per_side: false)

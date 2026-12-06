@@ -10,6 +10,9 @@ class InvitationsController < ApplicationController
   before_action :set_invitation
 
   def show
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+
     # Coming back here after signing in is the whole point of the link.
     session[:return_to_after_authenticating] = request.url if Current.user.nil?
 
@@ -20,35 +23,30 @@ class InvitationsController < ApplicationController
   end
 
   def accept
-    return redirect_to invite_path(params[:token]), alert: t("web.flash.invitation_unavailable") unless @invitation&.pending? && !@invitation.time_expired?
+    result = Cookbooks::AcceptInvitation.call(token: params[:token], user: Current.user)
 
-    if signed_in_member?
-      switch_cookbook(@invitation.cookbook)
-      return redirect_to recipes_path, notice: t("web.flash.already_in_cookbook", name: @invitation.cookbook.display_name)
+    case result.status
+    when :unavailable
+      redirect_to invite_path(params[:token]), alert: t("web.flash.invitation_unavailable")
+    when :already_member
+      switch_cookbook(result.cookbook)
+      redirect_to recipes_path, notice: t("web.flash.already_in_cookbook", name: result.cookbook.display_name)
+    when :shared_cookbook_exists
+      redirect_to invite_path(params[:token]), alert: t("web.flash.leave_before_joining")
+    when :accepted
+      switch_cookbook(result.cookbook)
+      redirect_to recipes_path, notice: t("web.flash.joined_cookbook", name: result.cookbook.name)
     end
-
-    joined = Current.user.with_lock do
-      next nil if Current.user.shared_cookbook.present?
-
-      CookbookInvitation.transaction do
-        CookbookMembership.create!(cookbook: @invitation.cookbook, user: Current.user, role: :collaborator)
-        @invitation.accepted!
-      end
-
-      @invitation.cookbook
-    end
-
-    if joined.nil?
-      return redirect_to invite_path(params[:token]),
-                         alert: t("web.flash.leave_before_joining")
-    end
-
-    switch_cookbook(joined)
-    redirect_to recipes_path, notice: t("web.flash.joined_cookbook", name: joined.name)
   end
 
   def reject
-    @invitation&.rejected! if @invitation&.pending?
+    if @invitation
+      CookbookInvitation
+        .where(id: @invitation.id, status: :pending)
+        .where("expires_at > ?", Time.current)
+        .update_all(status: :rejected, updated_at: Time.current)
+    end
+
     redirect_to recipes_path
   end
 

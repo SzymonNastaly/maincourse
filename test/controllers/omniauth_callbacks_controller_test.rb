@@ -621,6 +621,87 @@ class OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
     ActionController::Base.allow_forgery_protection = previous_forgery_protection
   end
 
+  test "a Google request CSRF failure cannot turn a pending Android Apple handoff into a web login" do
+    user = users(:one)
+    Identity.create!(provider: "apple", uid: "android-apple-after-google-csrf", email: "old@example.com", user:)
+    transaction, handle = start_android_transaction
+    OmniAuth.config.mock_auth[:apple] = auth_hash(
+      provider: "apple",
+      uid: "android-apple-after-google-csrf",
+      email: "updated@example.com",
+      refresh_token: "android-after-google-csrf-token"
+    )
+    previous_forgery_protection = ActionController::Base.allow_forgery_protection
+
+    assert_no_difference [ "User.count", "Identity.count", "Session.count", "ApiToken.count" ] do
+      ActionController::Base.allow_forgery_protection = true
+      OmniAuth.config.test_mode = false
+      https!
+      with_real_apple_provider do
+        get "/android/apple/sign_in", params: { transaction_id: handle }
+        action = "/auth/apple?android_transaction=#{handle}"
+        authenticity_token = css_select("form[action='#{action}'] input[name='authenticity_token']").sole["value"]
+
+        post action,
+          params: { authenticity_token: },
+          headers: { "HTTP_ORIGIN" => "https://www.example.com" }
+      end
+      assert_equal "appleid.apple.com", URI.parse(response.location).host
+      apple_state = request.session["omniauth.state"]
+      apple_nonce = request.session["omniauth.nonce"]
+
+      post "/auth/google_oauth2",
+        headers: { "HTTP_ORIGIN" => "https://attacker.example" }
+      assert_equal "/auth/failure?message=ActionController%3A%3AInvalidAuthenticityToken&strategy=google_oauth2",
+        response.location
+      assert_equal({ "android_transaction" => handle }, request.session["omniauth.params"])
+      assert_equal apple_state, request.session["omniauth.state"]
+      assert_equal apple_nonce, request.session["omniauth.nonce"]
+
+      OmniAuth.config.test_mode = true
+      Oauth::Configuration.stub(:apple_services_id, "app.hauptgang.web") do
+        post auth_apple_callback_path
+      end
+
+      redirect = URI.parse(response.location)
+      assert_equal "https://app.getmaincourse.com/android/auth/apple", "#{redirect.scheme}://#{redirect.host}#{redirect.path}"
+      query = Rack::Utils.parse_query(redirect.query)
+      assert_equal [ "exchange_code", "transaction_id" ], query.keys.sort
+      assert_equal handle, query["transaction_id"]
+    end
+
+    assert_equal user, transaction.reload.user
+    assert_predicate transaction.exchange_digest, :present?
+  ensure
+    ActionController::Base.allow_forgery_protection = previous_forgery_protection
+  end
+
+  test "an empty captured android_transaction param does not fall back to web login" do
+    user = users(:one)
+    Identity.create!(provider: "apple", uid: "empty-android-param-apple", email: "empty-android@example.com", user:)
+    OmniAuth.config.mock_auth[:apple] = auth_hash(
+      provider: "apple",
+      uid: "empty-android-param-apple",
+      email: "empty-android@example.com",
+      refresh_token: "empty-android-refresh-token"
+    )
+    apple_client = FakeAppleClient.new
+
+    assert_no_difference [ "User.count", "Identity.count", "Session.count", "ApiToken.count" ] do
+      Oauth::Configuration.stub(:apple_services_id, "app.hauptgang.web") do
+        Oauth::AppleClient.stub(:new, apple_client) do
+          post "/auth/apple?android_transaction="
+          post auth_apple_callback_path
+        end
+      end
+    end
+
+    assert_response :bad_request
+    assert_equal [
+      { refresh_token: "empty-android-refresh-token", client_id: "app.hauptgang.web" }
+    ], apple_client.revocations
+  end
+
   test "Android confirmation page retains only the handle in fresh POST actions" do
     transaction, handle = start_android_transaction
     transaction.with_lock { transaction.mark_confirmation_required! }

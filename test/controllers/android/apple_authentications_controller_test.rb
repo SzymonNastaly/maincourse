@@ -55,14 +55,20 @@ module Android
     assert_redirected_to "https://app.getmaincourse.com/android/auth/apple?transaction_id=#{handle}&error=transaction_expired"
   end
 
-  test "cancel returns a fixed error to the allowlisted URI" do
-    _transaction, handle = start_transaction
+  test "cancel returns a fixed error to the allowlisted URI and consumes the transaction" do
+    transaction, handle = start_transaction
 
     post "/android/apple/cancel", params: { transaction_id: handle, error: "attacker-value" }
 
     assert_redirected_to "https://app.getmaincourse.com/android/auth/apple?transaction_id=#{handle}&error=cancelled"
     assert_equal "no-store", response.headers["Cache-Control"]
     assert_equal "no-referrer", response.headers["Referrer-Policy"]
+    assert_predicate transaction.reload.consumed_at, :present?
+    assert_raises(AppleAuthTransaction::AuthorizationStateError) { transaction.authorizable! }
+
+    https!
+    get "/android/apple/sign_in", params: { transaction_id: handle }
+    assert_redirected_to "https://app.getmaincourse.com/android/auth/apple?transaction_id=#{handle}&error=transaction_unavailable"
   end
 
   test "browser cancel accepts its valid CSRF token and own origin" do

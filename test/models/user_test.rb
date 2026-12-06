@@ -16,7 +16,7 @@ class UserTest < ActiveSupport::TestCase
   end
 
   test "communication language defaults to English and allows only supported languages" do
-    user = User.new(email_address: "language@example.com", password: "password")
+    user = User.new(email_address: "language@example.com", password: "password1234")
     assert_equal "en", user.communication_language
     assert_equal :en, user.communication_locale
 
@@ -34,7 +34,7 @@ class UserTest < ActiveSupport::TestCase
   end
 
   test "creates personal cookbook on user creation" do
-    user = User.create!(email_address: "new@example.com", password: "password")
+    user = User.create!(email_address: "new@example.com", password: "password1234")
 
     assert_not_nil user.personal_cookbook
     assert user.personal_cookbook.personal?
@@ -149,5 +149,89 @@ class UserTest < ActiveSupport::TestCase
 
     assert user.touch_last_active!
     assert_operator user.reload.last_active_at, :>, 5.minutes.ago
+  end
+
+  test "enforces a 12-character minimum password when setting a password" do
+    short = User.new(email_address: "short@example.com", password: "short-pass1")
+    assert_not short.valid?
+    assert short.errors.of_kind?(:password, :too_short)
+
+    whitespace = User.new(email_address: "space@example.com", password: "   ")
+    assert_not whitespace.valid?
+    assert whitespace.errors.of_kind?(:password, :too_short)
+
+    valid = User.new(email_address: "valid-len@example.com", password: "valid-pass12")
+    assert valid.valid?
+  end
+
+  test "existing users can update non-password attributes without re-validating legacy passwords" do
+    user = users(:one)
+    assert user.update(name: "Updated Name")
+  end
+
+  test "revoke_all_credentials! clears sessions, active API tokens, and unconsumed Apple auth transactions" do
+    user = users(:one)
+    session = user.sessions.create!(user_agent: "Test", ip_address: "127.0.0.1")
+    active_token, raw_token = ApiToken.generate_for(user, name: "Phone")
+    previously_revoked_at = 2.days.ago.change(usec: 0)
+    revoked_token, = ApiToken.generate_for(user, name: "Old Phone")
+    revoked_token.update_column(:revoked_at, previously_revoked_at)
+
+    transaction, = AppleAuthTransaction.start!(code_challenge: "A" * 43, callback: "release")
+    transaction.authorize!(user: user)
+
+    user.revoke_all_credentials!
+
+    assert_nil Session.find_by(id: session.id)
+    assert_predicate active_token.reload, :revoked?
+    assert_nil ApiToken.find_by_raw_token(raw_token)
+    assert_equal previously_revoked_at, revoked_token.reload.revoked_at.change(usec: 0)
+    assert_predicate transaction.reload.consumed_at, :present?
+  end
+
+  test "destroying user persists encrypted pending Apple revocations and enqueues revocation job" do
+    user = users(:one)
+    Identity.create!(
+      user: user,
+      provider: "apple",
+      uid: "user-destroy-apple-uid",
+      email: user.email_address,
+      apple_refresh_tokens: {
+        "app.hauptgang.ios" => "ios-refresh-token",
+        "app.hauptgang.web" => "web-refresh-token"
+      }
+    )
+
+    assert_difference "PendingAppleRevocation.count", 2 do
+      assert_enqueued_with(job: RevokeAppleTokensJob) do
+        user.destroy!
+      end
+    end
+
+    records = PendingAppleRevocation.order(:client_id).to_a
+    assert_equal [ "app.hauptgang.ios", "app.hauptgang.web" ], records.map(&:client_id)
+    assert_equal [ "ios-refresh-token", "web-refresh-token" ], records.map(&:refresh_token)
+  end
+
+  test "rolled-back user destroy does not persist pending Apple revocations or enqueue job" do
+    user = users(:one)
+    Identity.create!(
+      user: user,
+      provider: "apple",
+      uid: "user-rollback-apple-uid",
+      email: user.email_address,
+      apple_refresh_tokens: { "app.hauptgang.ios" => "rollback-refresh-token" }
+    )
+
+    assert_no_difference "PendingAppleRevocation.count" do
+      assert_no_enqueued_jobs only: RevokeAppleTokensJob do
+        ActiveRecord::Base.transaction do
+          user.destroy!
+          raise ActiveRecord::Rollback
+        end
+      end
+    end
+
+    assert User.exists?(user.id)
   end
 end

@@ -6,6 +6,16 @@ module Api
     class RecipesController < BaseController
       class ImportLimitReachedError < StandardError; end
 
+      ALLOWED_IMAGE_TYPES = %w[
+        image/jpeg
+        image/png
+        image/webp
+        image/gif
+        image/heic
+        image/heif
+        image/avif
+      ].freeze
+
       before_action :check_import_limit!, only: [ :import, :import_with_content, :extract_from_text, :extract_from_image ]
       after_action :cleanup_old_failed_recipes, only: [ :index ]
 
@@ -52,29 +62,14 @@ module Api
       end
 
       def update
-        recipe = current_cookbook.recipes.find(params[:id])
-
-        if recipe_params[:cookbook_id].present?
-          target_cookbook = current_user.cookbooks.find_by(id: recipe_params[:cookbook_id])
-          unless target_cookbook
-            return render_api_error "cookbook_unavailable", error: "Target cookbook not found or not accessible", status: :unprocessable_entity
-          end
-        end
+        return if reject_invalid_cover_image!
 
         attrs = recipe_params
+        target_cookbook_id = attrs.delete(:cookbook_id)
         ingredients_strings = attrs.delete(:ingredients)
 
-        if recipe.update(attrs)
-          if ingredients_strings
-            recipe.replace_ingredients_from_strings(ingredients_strings)
-            ParseRecipeIngredientsJob.perform_later(recipe.id)
-          end
-          render json: recipe_detail_json(recipe.reload)
-        else
-          render_validation_errors(recipe)
-        end
-      rescue ActiveRecord::RecordNotFound
-        render_api_error "not_found", error: "Recipe not found", status: :not_found
+        outcome = update_recipe_transactionally(attrs, target_cookbook_id, ingredients_strings)
+        render_update_outcome(outcome, ingredients_strings)
       end
 
       def destroy
@@ -98,15 +93,7 @@ module Api
           return render_api_error "invalid_import_url", error: validation.error, status: :unprocessable_entity
         end
 
-        recipe = current_user.with_lock do
-          check_import_limit_locked!
-          current_cookbook.recipes.create!(
-            name: "Importing...",
-            source_url: url,
-            import_status: :pending,
-            user: current_user
-          )
-        end
+        recipe = create_import_placeholder!(source_type: "url", source_url: url)
 
         RecipeImportJob.perform_later(current_user.id, recipe.id, url)
 
@@ -124,7 +111,12 @@ module Api
           return render_api_error "invalid_import_url", error: validation.error, status: :unprocessable_entity
         end
 
-        json_ld = params[:json_ld] || []
+        raw_json_ld = params[:json_ld]
+        unless raw_json_ld.nil? || raw_json_ld == "" || raw_json_ld.is_a?(Array)
+          return render_api_error "invalid_request", error: "json_ld must be an array", status: :bad_request
+        end
+
+        json_ld = raw_json_ld.is_a?(Array) ? raw_json_ld : []
         html = params[:html].to_s
         meta_tags = normalize_meta_tags(params[:meta_tags])
         cover_image_candidates = normalize_cover_image_candidates(params[:cover_image_candidates])
@@ -138,15 +130,7 @@ module Api
           return render_api_error "content_too_large", error: "Content is too large", status: :payload_too_large
         end
 
-        recipe = current_user.with_lock do
-          check_import_limit_locked!
-          current_cookbook.recipes.create!(
-            name: "Importing...",
-            source_url: url,
-            import_status: :pending,
-            user: current_user
-          )
-        end
+        recipe = create_import_placeholder!(source_type: "content", source_url: url)
 
         RecipeContentImportJob.perform_later(
           current_user.id,
@@ -170,14 +154,7 @@ module Api
           return render_api_error "text_too_long", error: "Text too long (max 50,000 chars)", error_params: { count: 50_000 }, status: :unprocessable_entity
         end
 
-        recipe = current_user.with_lock do
-          check_import_limit_locked!
-          current_cookbook.recipes.create!(
-            name: "Importing...",
-            import_status: :pending,
-            user: current_user
-          )
-        end
+        recipe = create_import_placeholder!(source_type: "text")
 
         RecipeTextExtractJob.perform_later(current_user.id, recipe.id, text)
 
@@ -189,16 +166,14 @@ module Api
         validate_import_image(image)
         return if performed?
 
-        recipe = current_user.with_lock do
-          check_import_limit_locked!
-          current_cookbook.recipes.create!(
-            name: "Importing...",
-            import_status: :pending,
-            user: current_user
-          )
-        end
+        recipe = create_import_placeholder!(source_type: "image")
 
         recipe.import_image.attach(image)
+        unless recipe.import_image.attached? && recipe.valid?
+          RecipeImportEvent.where(recipe_id: recipe.id).delete_all
+          recipe.destroy
+          return render_api_error "invalid_image", error: "Image must be a supported image", status: :unprocessable_entity
+        end
 
         RecipeImageExtractJob.perform_later(current_user.id, recipe.id)
 
@@ -279,7 +254,97 @@ module Api
           permitted[:instructions] = permitted[:instructions].reject(&:blank?)
         end
 
+        permitted.delete(:cover_image) unless uploaded_file?(permitted[:cover_image])
+
         permitted
+      end
+
+      def reject_invalid_cover_image!
+        cover_image = params[:cover_image]
+        return false if cover_image.blank?
+
+        unless uploaded_file?(cover_image)
+          render_api_error "invalid_image", error: "Invalid image upload", status: :unprocessable_entity
+          return true
+        end
+
+        unless allowed_image_type?(cover_image.content_type)
+          render_api_error "invalid_image", error: "Image must be an image", status: :unprocessable_entity
+          return true
+        end
+
+        false
+      end
+
+      def update_recipe_transactionally(attrs, target_cookbook_id, ingredients_strings)
+        @recipe = current_cookbook.recipes.find_by(id: params[:id])
+        return :not_found unless @recipe
+
+        outcome = :ok
+        @recipe.with_lock do
+          if @recipe.cookbook_id != current_cookbook.id
+            outcome = :not_found
+            raise ActiveRecord::Rollback
+          end
+
+          target_cookbook = resolve_target_cookbook(target_cookbook_id)
+          if target_cookbook == :unavailable
+            outcome = :cookbook_unavailable
+            raise ActiveRecord::Rollback
+          end
+
+          unless @recipe.update(attrs)
+            outcome = :invalid
+            raise ActiveRecord::Rollback
+          end
+
+          @recipe.replace_ingredients_from_strings(ingredients_strings) if ingredients_strings
+          move_recipe_if_needed(target_cookbook)
+        end
+
+        outcome
+      rescue Recipes::Move::Unauthorized
+        :not_found
+      end
+
+      def move_recipe_if_needed(target_cookbook)
+        return unless target_cookbook && target_cookbook.id != @recipe.cookbook_id
+
+        Recipes::Move.call(
+          recipe: @recipe,
+          destination_cookbook: target_cookbook,
+          expected_cookbook: current_cookbook,
+          user: current_user
+        )
+      end
+
+      def resolve_target_cookbook(target_cookbook_id)
+        return nil if target_cookbook_id.blank?
+
+        current_user.cookbooks.find_by(id: target_cookbook_id) || :unavailable
+      end
+
+      def render_update_outcome(outcome, ingredients_strings)
+        case outcome
+        when :not_found
+          render_api_error "not_found", error: "Recipe not found", status: :not_found
+        when :cookbook_unavailable
+          render_api_error "cookbook_unavailable", error: "Target cookbook not found or not accessible", status: :unprocessable_entity
+        when :invalid
+          render_validation_errors(@recipe)
+        else
+          ParseRecipeIngredientsJob.perform_later(@recipe.id) if ingredients_strings
+          render json: recipe_detail_json(@recipe.reload)
+        end
+      end
+
+      def uploaded_file?(value)
+        value.is_a?(ActionDispatch::Http::UploadedFile) || value.is_a?(Rack::Test::UploadedFile)
+      end
+
+      def allowed_image_type?(content_type)
+        types = defined?(Recipe::ALLOWED_IMAGE_TYPES) ? Recipe::ALLOWED_IMAGE_TYPES : ALLOWED_IMAGE_TYPES
+        types.include?(content_type.to_s.downcase)
       end
 
       def normalize_limit(raw_limit)
@@ -347,12 +412,26 @@ module Api
         raise ImportLimitReachedError
       end
 
+      def create_import_placeholder!(source_type:, source_url: nil)
+        current_user.with_lock do
+          check_import_limit_locked!
+          recipe = current_cookbook.recipes.create!(
+            name: "Importing...",
+            source_url: source_url,
+            import_status: :pending,
+            user: current_user
+          )
+          current_user.recipe_import_events.create!(recipe: recipe, source_type: source_type)
+          recipe
+        end
+      end
+
       def validate_import_image(image)
         return render_api_error "image_required", error: "Image is required", status: :unprocessable_entity if image.blank?
-        unless image.respond_to?(:content_type) && image.respond_to?(:size)
+        unless uploaded_file?(image)
           return render_api_error "invalid_image", error: "Invalid image upload", status: :unprocessable_entity
         end
-        unless image.content_type.to_s.start_with?("image/")
+        unless allowed_image_type?(image.content_type)
           return render_api_error "invalid_image", error: "Image must be an image", status: :unprocessable_entity
         end
         if image.size > 15.megabytes

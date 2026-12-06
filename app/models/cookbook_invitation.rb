@@ -6,6 +6,7 @@ class CookbookInvitation < ApplicationRecord
 
   validates :token, presence: true, uniqueness: true
   validates :expires_at, presence: true
+  validate :one_pending_invitation_per_cookbook
 
   scope :active, -> { pending.where("expires_at > ?", Time.current) }
 
@@ -24,5 +25,12 @@ class CookbookInvitation < ApplicationRecord
   def generate_token_and_expiry
     self.token ||= SecureRandom.urlsafe_base64(32)
     self.expires_at ||= 7.days.from_now
+  end
+
+  def one_pending_invitation_per_cookbook
+    return unless pending?
+    return unless cookbook&.cookbook_invitations&.pending&.where&.not(id: id)&.exists?
+
+    errors.add(:status, "cookbook already has a pending invitation")
   end
 end

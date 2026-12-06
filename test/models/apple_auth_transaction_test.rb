@@ -224,7 +224,7 @@ class AppleAuthTransactionTest < ActiveSupport::TestCase
   end
 
   test "user deletion cascades to authorized transactions" do
-    user = User.create!(email_address: "apple-cascade@example.com", password: "password")
+    user = User.create!(email_address: "apple-cascade@example.com", password: "password1234")
     transaction = create_transaction
     transaction.authorize!(user: user)
 

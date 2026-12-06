@@ -11,11 +11,12 @@ class AccountsController < ApplicationController
     end
 
     user = Current.user
-    terminate_session
-    Oauth::AppleTokenRevoker.call(user)
     # Ownership of shared cookbooks transfers to the oldest remaining
-    # collaborator; see User#handle_owned_cookbooks!.
+    # collaborator (see User#handle_owned_cookbooks!); Apple refresh tokens
+    # are captured in pending_apple_revocations inside destroy! and revoked
+    # asynchronously after commit.
     user.destroy!
+    terminate_session
 
     redirect_to new_session_path, notice: t("web.flash.account_deleted"), status: :see_other
   end
