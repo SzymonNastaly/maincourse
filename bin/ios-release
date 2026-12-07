@@ -35,6 +35,13 @@ sed -i '' "s/CURRENT_PROJECT_VERSION: \"$CURRENT\"/CURRENT_PROJECT_VERSION: \"$N
 echo "==> Regenerating Xcode project..."
 xcodegen generate
 
+# The widgets extension archives with its App Store profile (see project.yml), and the build
+# account's export names all of them, so fetch them first on either Mac.
+echo "==> Downloading App Store profiles..."
+asc profiles download --all --profile-type IOS_APP_STORE \
+  --name "Hauptgang App Store (devbox),Hauptgang share extension App Store (devbox),Hauptgang timers widget App Store (devbox),Hauptgang widgets App Store (devbox)" \
+  --output-dir "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" --overwrite >/dev/null
+
 echo "==> Archiving..."
 xcodebuild archive \
   -project Hauptgang.xcodeproj \
@@ -46,11 +53,6 @@ xcodebuild archive \
   -quiet
 
 echo "==> Exporting IPA..."
-if [ "$export_options" = ExportOptionsBuildAccount.plist ]; then
-  asc profiles download --all --profile-type IOS_APP_STORE \
-    --name "Hauptgang App Store (devbox),Hauptgang share extension App Store (devbox)" \
-    --output-dir "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" --overwrite >/dev/null
-fi
 rm -rf build/export
 # The export packages the app with whichever rsync comes first, and fails with Homebrew's.
 PATH="/usr/bin:$PATH" xcodebuild -exportArchive \

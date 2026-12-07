@@ -97,8 +97,11 @@ On Linux:
     --version X.Y.Z --build-id ID --confirm`. `asc versions release` releases a version that Apple
     approved under a manual release.
   - The build account signs the export by hand (`ExportOptionsBuildAccount.plist`), because the key's
-    role gets no cloud-managed certificate. Its two App Store profiles expire with the Apple
-    Distribution certificate on 11 February 2027 and must be made again then.
+    role gets no cloud-managed certificate. Its four App Store profiles (app, share extension,
+    timers widget, widgets) expire with the Apple Distribution certificate on 11 February 2027 and
+    must be made again then. The widgets extension's App ID has an app group, which the key cannot
+    assign, so its Release build signs with its App Store profile even in the archive. A profile
+    made again for it includes the group only if the App ID still has it on developer.apple.com.
   - Nothing that holds the key or a certificate comes to this server. The setup is in the devbox
     repository's README.
 
