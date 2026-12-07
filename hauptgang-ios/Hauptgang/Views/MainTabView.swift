@@ -1,4 +1,5 @@
 import os
+import SwiftData
 import SwiftUI
 
 private let logger = Logger(subsystem: "app.hauptgang.ios", category: "MainTabView")
@@ -14,6 +15,8 @@ private let logger = Logger(subsystem: "app.hauptgang.ios", category: "MainTabVi
 struct MainTabView: View {
     @Environment(OnboardingCoordinator.self) private var onboarding
     @Environment(AuthenticatedSessionViewModel.self) private var session
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.modelContext) private var modelContext
     @State private var selectedTab: Tab = .recipes
     @State private var searchQuery = ""
     @State private var notificationRouter = NotificationRouter.shared
@@ -79,6 +82,16 @@ struct MainTabView: View {
         .modifier(TabSearchActivationModifier())
         .onChange(of: self.searchQuery) { _, newValue in
             Task { await self.session.recipeViewModel.search(query: newValue) }
+        }
+        .onChange(of: self.session.cookbookViewModel.activeCookbook?.id, initial: true) { _, _ in
+            WidgetPublisher.shared.activeCookbook = self.session.cookbookViewModel.activeCookbook
+                .map { ($0.id, $0.displayName) }
+        }
+        .onChange(of: self.scenePhase, initial: true) { _, phase in
+            // Folds in check-offs made on the widget while the app was away.
+            guard phase == .active else { return }
+            self.session.shoppingListViewModel.configure(modelContext: self.modelContext)
+            Task { await self.session.shoppingListViewModel.refresh() }
         }
         .onChange(of: self.notificationRouter.pendingRoute, initial: true) { _, route in
             guard route != nil else { return }

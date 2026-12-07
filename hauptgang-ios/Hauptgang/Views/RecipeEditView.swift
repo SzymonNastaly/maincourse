@@ -1,5 +1,6 @@
 import os
 import PhotosUI
+import SwiftData
 import SwiftUI
 
 private let logger = Logger(subsystem: "app.hauptgang.ios", category: "RecipeEditView")

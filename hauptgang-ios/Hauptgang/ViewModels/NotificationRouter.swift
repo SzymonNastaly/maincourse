@@ -52,6 +52,11 @@ final class NotificationRouter {
         Task { await service.markOpened(deliveryId: deliveryId, actionTaken: nil) }
     }
 
+    /// A tap on a widget or control: same destinations, nothing to report.
+    func open(_ route: NotificationRoute) {
+        self.pendingRoute = route
+    }
+
     /// Take the pending route, if any. Clears it so a route is never navigated twice.
     func consumeRoute() -> NotificationRoute? {
         defer { pendingRoute = nil }

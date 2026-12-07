@@ -1,4 +1,5 @@
 import os
+import SwiftData
 import SwiftUI
 
 private let logger = Logger(subsystem: "app.hauptgang.ios", category: "RecipeDetailView")

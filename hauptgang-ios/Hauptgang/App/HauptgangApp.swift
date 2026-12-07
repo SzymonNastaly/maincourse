@@ -43,7 +43,8 @@ struct HauptgangApp: App {
         }
     }
 
-    var sharedModelContainer: ModelContainer = {
+    /// Static so App Intents (Spotlight, Siri) can read cached recipes.
+    static let sharedModelContainer: ModelContainer = {
         let schema = Schema(versionedSchema: HauptgangSchemaV10.self)
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: ScreenshotSupport.isEnabled)
 
@@ -85,7 +86,9 @@ struct HauptgangApp: App {
                     await self.subscriptionManager.refreshStatus()
                 }
                 .onOpenURL { url in
-                    if !GIDSignIn.sharedInstance.handle(url) {
+                    if let route = NotificationRoute(widgetURL: url) {
+                        NotificationRouter.shared.open(route)
+                    } else if !GIDSignIn.sharedInstance.handle(url) {
                         self.deepLinkRouter.handle(url)
                     }
                 }
@@ -97,7 +100,7 @@ struct HauptgangApp: App {
                     Task { await RecipeViewTracker.shared.flush() }
                 }
         }
-        .modelContainer(self.sharedModelContainer)
+        .modelContainer(Self.sharedModelContainer)
     }
 
     #if DEBUG

@@ -126,6 +126,8 @@ extension RecipeViewModel {
                 ? all
                 : all.filter { !self.pendingDeletionIDs.contains($0.id) }
             self.logger.info("Loaded \(self.recipes.count) recipes from cache")
+            WidgetPublisher.shared.publishRecipes(self.recipes, cookbookId: self.currentCookbookId)
+            RecipeSpotlight.index(self.recipes)
             self.reportNewlyFailedRecipes()
         } catch {
             self.logger.error("Failed to load cached recipes: \(error.localizedDescription)")

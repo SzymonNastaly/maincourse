@@ -19,6 +19,10 @@
 		<string>Hauptgang App Store (devbox)</string>
 		<key>app.hauptgang.ios.share-extension</key>
 		<string>Hauptgang share extension App Store (devbox)</string>
+		<key>app.hauptgang.ios.timers</key>
+		<string>Hauptgang timers widget App Store (devbox)</string>
+		<key>app.hauptgang.ios.widgets</key>
+		<string>Hauptgang widgets App Store (devbox)</string>
 	</dict>
 	<key>uploadSymbols</key>
 	<true/>
