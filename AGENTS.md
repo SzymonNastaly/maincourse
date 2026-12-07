@@ -121,8 +121,10 @@ For automated iPhone/iPad feature captures and marketing artwork, use
 `bin/screenshots` and the `maincourse-screenshots` skill. See `docs/screenshots.md`
 for showcase recipes/photos, ASC/AXe plans, Koubou templates, and output paths.
 
-The native Android client is in `maincourse-android/`. Read
-`maincourse-android/AGENTS.md` before changing it. Use `bin/android-build`,
+The native Android client is in `maincourse-android/`. It is on hold: I am not
+developing or updating it for now, so build features and fixes for the web and iOS
+apps only, and leave Android out of plans, parity work and follow-up issues unless
+I ask for it. Read `maincourse-android/AGENTS.md` before changing it. Use `bin/android-build`,
 `bin/android-test`, and `bin/android-test --device` (running emulator/device)
 for Android checks; these run separately from the Rails `bin/ci` suite.
 

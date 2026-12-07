@@ -221,6 +221,148 @@
         }
       }
     },
+    "%lld items still to buy" : {
+      "comment" : "Heading above the current shopping list, before adding a recipe's ingredients. Uses plural variations.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item still to buy"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items still to buy"
+                }
+              }
+            }
+          }
+        },
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Noch %lld Artikel zu kaufen"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Noch %lld Artikel zu kaufen"
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld produkt do kupienia"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld produkty do kupienia"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld produktów do kupienia"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld produktu do kupienia"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld items will be removed" : {
+      "comment" : "Shown on a shopping list group marked for removal before adding a recipe. Uses plural variations.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item will be removed"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items will be removed"
+                }
+              }
+            }
+          }
+        },
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Artikel wird entfernt"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Artikel werden entfernt"
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld produkt zostanie usunięty"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld produkty zostaną usunięte"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld produktów zostanie usuniętych"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld produktu zostanie usunięte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld more timers" : {
       "localizations" : {
         "en" : {
@@ -737,6 +879,28 @@
         }
       }
     },
+    "Added by hand" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added by hand"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Von Hand hinzugefügt"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodane ręcznie"
+          }
+        }
+      }
+    },
     "All recipes in this cookbook will be permanently deleted. This cannot be undone." : {
       "localizations" : {
         "en" : {
@@ -1223,28 +1387,6 @@
         }
       }
     },
-    "Clear and add" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clear and add"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Leeren und hinzufügen"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wyczyść i dodaj"
-          }
-        }
-      }
-    },
     "Clear input" : {
       "localizations" : {
         "en" : {
@@ -1263,6 +1405,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wyczyść pole"
+          }
+        }
+      }
+    },
+    "Clear list and add %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear list and add %lld"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liste leeren und %lld hinzufügen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyczyść listę i dodaj %lld"
           }
         }
       }
@@ -2811,6 +2975,28 @@
         }
       }
     },
+    "From a recipe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From a recipe"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus einem Rezept"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Z przepisu"
+          }
+        }
+      }
+    },
     "Frozen" : {
       "comment" : "Shopping list aisle header. Frozen foods.",
       "localizations" : {
@@ -3451,28 +3637,6 @@
         }
       }
     },
-    "Keep and add" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keep and add"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Behalten und hinzufügen"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zachowaj i dodaj"
-          }
-        }
-      }
-    },
     "Keep in My Recipes" : {
       "localizations" : {
         "en" : {
@@ -3513,6 +3677,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zachowaj w swojej książce kucharskiej"
+          }
+        }
+      }
+    },
+    "Keep list and add %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep list and add %lld"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liste behalten und %lld hinzufügen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zachowaj listę i dodaj %lld"
+          }
+        }
+      }
+    },
+    "Keep the list if you still need these, or clear it and start fresh." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep the list if you still need these, or clear it and start fresh."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Behalte die Liste, wenn du das noch brauchst, oder leere sie und fang neu an."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zachowaj listę, jeśli nadal tego potrzebujesz, albo wyczyść ją i zacznij od nowa."
           }
         }
       }
@@ -5152,6 +5360,28 @@
         }
       }
     },
+    "Remove" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entfernen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuń"
+          }
+        }
+      }
+    },
     "Remove All" : {
       "localizations" : {
         "en" : {
@@ -5170,6 +5400,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usuń wszystko"
+          }
+        }
+      }
+    },
+    "Removes this group when you add the recipe" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removes this group when you add the recipe"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entfernt diese Gruppe, wenn du das Rezept hinzufügst"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuwa tę grupę po dodaniu przepisu"
           }
         }
       }
@@ -6098,28 +6350,6 @@
         }
       }
     },
-    "Some items have been here for more than 36 hours. Clear the whole list before adding these ingredients?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Some items have been here for more than 36 hours. Clear the whole list before adding these ingredients?"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einige Artikel stehen seit über 36 Stunden auf der Liste. Die gesamte Liste leeren, bevor diese Zutaten hinzugefügt werden?"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Niektóre produkty są na liście od ponad 36 godzin. Wyczyścić całą listę przed dodaniem tych składników?"
-          }
-        }
-      }
-    },
     "Some shopping list items could not be saved. Check their names and try again." : {
       "localizations" : {
         "en" : {
@@ -6204,28 +6434,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Uruchom minutnik: %1$@, %2$@"
-          }
-        }
-      }
-    },
-    "Start a fresh shopping list?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start a fresh shopping list?"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Neue Einkaufsliste beginnen?"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zacząć nową listę zakupów?"
           }
         }
       }
@@ -7397,6 +7605,28 @@
         }
       }
     },
+    "Undo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rückgängig"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cofnij"
+          }
+        }
+      }
+    },
     "Unsupported image format." : {
       "localizations" : {
         "en" : {
@@ -7437,6 +7667,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zaktualizuj MainCourse, aby kontynuować, lub zaloguj się dotychczasową metodą."
+          }
+        }
+      }
+    },
+    "Update list and add %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update list and add %lld"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liste aktualisieren und %lld hinzufügen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaktualizuj listę i dodaj %lld"
           }
         }
       }
@@ -7900,6 +8152,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Miesięczny limit importu przepisów został osiągnięty. Przejdź na Pro, aby importować bez ograniczeń."
+          }
+        }
+      }
+    },
+    "Your Shopping List" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Shopping List"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Einkaufsliste"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twoja lista zakupów"
           }
         }
       }

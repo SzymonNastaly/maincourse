@@ -21,7 +21,7 @@ final class ShoppingListViewModel {
 
     func needsReviewBeforeAddingRecipeIngredients(now: Date = Date()) -> Bool {
         let cutoff = now.addingTimeInterval(-Self.recipeAdditionReviewAge)
-        return self.items.contains { $0.createdAt < cutoff }
+        return self.uncheckedItems.contains { $0.createdAt < cutoff }
     }
 
     private let repository: ShoppingListRepositoryProtocol

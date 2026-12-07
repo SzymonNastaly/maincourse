@@ -418,6 +418,19 @@ struct ShoppingListViewModelTests {
         #expect(vm.needsReviewBeforeAddingRecipeIngredients(now: now))
     }
 
+    @Test func recipeAdditionIgnoresOldItemsAlreadyBought() async {
+        let now = Date()
+        let repo = MockShoppingListRepository()
+        let service = MockShoppingListService()
+        let vm = ShoppingListViewModel(repository: repo, service: service)
+
+        service.fetchResult = [
+            self.makeResponse(clientId: "bought", checkedAt: now, createdAt: now.addingTimeInterval(-3 * 24 * 60 * 60))
+        ]
+        await vm.refresh()
+        #expect(!vm.needsReviewBeforeAddingRecipeIngredients(now: now))
+    }
+
     @Test func replaceListWithIngredientsClearsOnlyAfterServerAcknowledgement() async {
         let repo = MockShoppingListRepository()
         repo.items = [self.makePersisted(clientId: "old", name: "Old milk")]

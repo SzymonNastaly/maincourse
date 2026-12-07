@@ -8,7 +8,7 @@ struct ShoppingListReviewSheet: View {
 
     @State private var items: [ShoppingListDraftItem]
     @State private var checkedSectionExpanded = true
-    @State private var showsOldListConfirmation = false
+    @State private var showsCurrentList = false
     @State private var isReplacing = false
     @State private var replacementError: String?
 
@@ -69,14 +69,6 @@ struct ShoppingListReviewSheet: View {
                         .foregroundStyle(Color.mcBody)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
-                    if let replacementError {
-                        Text(replacementError)
-                            .font(.subheadline)
-                            .foregroundStyle(Color.mcDanger)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityIdentifier("shopping-list-replacement-error")
-                    }
-
                     ShoppingListSectionsContent(
                         uncheckedItems: self.displayUncheckedItems,
                         checkedItems: self.displayCheckedItems,
@@ -92,6 +84,9 @@ struct ShoppingListReviewSheet: View {
             .background(Color.mcCanvas.ignoresSafeArea())
             .navigationTitle("Add to Shopping List")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(isPresented: self.$showsCurrentList) {
+                self.currentList
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Cancel") {
@@ -114,26 +109,17 @@ struct ShoppingListReviewSheet: View {
         }
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(self.isReplacing)
-        .confirmationDialog(
-            "Start a fresh shopping list?",
-            isPresented: self.$showsOldListConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button("Clear and add", role: .destructive) {
-                Task { await self.clearAndAdd() }
-            }
-            Button("Keep and add") {
-                self.keepAndAdd()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(
-                """
-                Some items have been here for more than 36 hours. \
-                Clear the whole list before adding these ingredients?
-                """
-            )
-        }
+    }
+
+    private var currentList: some View {
+        CurrentShoppingListPreview(
+            items: self.shoppingListViewModel.items,
+            addCount: self.uncheckedItems.count,
+            isReplacing: self.isReplacing,
+            replacementError: self.replacementError,
+            onKeep: { self.keepAndAdd(removing: $0) },
+            onClear: { Task { await self.clearAndAdd() } }
+        )
     }
 
     private func toggleItem(_ item: ShoppingListDraftItem) {
@@ -149,14 +135,17 @@ struct ShoppingListReviewSheet: View {
     private func confirmAdd() {
         self.replacementError = nil
         if self.shoppingListViewModel.needsReviewBeforeAddingRecipeIngredients() {
-            self.showsOldListConfirmation = true
+            self.showsCurrentList = true
             return
         }
 
         self.keepAndAdd()
     }
 
-    private func keepAndAdd() {
+    private func keepAndAdd(removing removed: [PersistedShoppingListItem] = []) {
+        for item in removed {
+            self.shoppingListViewModel.deleteItem(item)
+        }
         self.shoppingListViewModel.addIngredientsFromRecipe(
             self.uncheckedItems,
             sourceRecipeId: self.recipeId
