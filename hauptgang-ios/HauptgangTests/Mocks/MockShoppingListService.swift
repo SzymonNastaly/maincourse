@@ -6,23 +6,14 @@ final class MockShoppingListService: ShoppingListServiceProtocol, @unchecked Sen
     var createResult: [ShoppingListItemResponse] = []
     var createHandler: (([ShoppingListItemCreate], Bool) async throws -> [ShoppingListItemResponse])?
     var updateResult: ShoppingListItemResponse?
-    var deleteError: Error?
 
-    var fetchCallCount = 0
-    var createCallCount = 0
     var updateCallCount = 0
-    var deleteCallCount = 0
-
-    var lastCreatedPayload: [ShoppingListItemCreate] = []
     var lastCreateClearedExisting = false
-    var lastUpdatedId: Int?
-    var lastDeletedId: Int?
 
     var shouldThrow = false
     var errorToThrow: Error = APIError.networkError(URLError(.notConnectedToInternet))
 
     func fetchItems() async throws -> [ShoppingListItemResponse] {
-        self.fetchCallCount += 1
         if self.shouldThrow {
             throw self.errorToThrow
         }
@@ -33,8 +24,6 @@ final class MockShoppingListService: ShoppingListServiceProtocol, @unchecked Sen
         _ items: [ShoppingListItemCreate],
         clearExisting: Bool
     ) async throws -> [ShoppingListItemResponse] {
-        self.createCallCount += 1
-        self.lastCreatedPayload = items
         self.lastCreateClearedExisting = clearExisting
         if let createHandler {
             return try await createHandler(items, clearExisting)
@@ -46,13 +35,12 @@ final class MockShoppingListService: ShoppingListServiceProtocol, @unchecked Sen
     }
 
     func updateItem(
-        id: Int,
+        id _: Int,
         checked _: Bool,
         checkedAt _: Date?,
         createdAt _: Date?
     ) async throws -> ShoppingListItemResponse {
         self.updateCallCount += 1
-        self.lastUpdatedId = id
         if self.shouldThrow {
             throw self.errorToThrow
         }
@@ -60,12 +48,7 @@ final class MockShoppingListService: ShoppingListServiceProtocol, @unchecked Sen
         return result
     }
 
-    func deleteItem(id: Int) async throws {
-        self.deleteCallCount += 1
-        self.lastDeletedId = id
-        if let error = self.deleteError {
-            throw error
-        }
+    func deleteItem(id _: Int) async throws {
         if self.shouldThrow {
             throw self.errorToThrow
         }

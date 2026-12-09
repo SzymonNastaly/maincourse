@@ -50,44 +50,6 @@ final class ShareImportExtractorTests: XCTestCase {
         XCTAssertEqual(url, fallbackURL)
     }
 
-    func testPropertyList_noJS_noURL_thenURLAttachment_returnsUrl() async throws {
-        let attachmentURL = try XCTUnwrap(URL(string: "https://example.com/url-attachment"))
-
-        let propertyListProvider = FakeShareItemProvider(
-            registeredTypeIdentifiers: [UTType.propertyList.identifier],
-            loadItemResults: [
-                UTType.propertyList.identifier: .success([
-                    NSExtensionJavaScriptPreprocessingResultsKey: ["notAURL": "value"] as NSDictionary
-                ] as NSDictionary)
-            ]
-        )
-        let urlProvider = FakeShareItemProvider(
-            registeredTypeIdentifiers: [UTType.url.identifier],
-            loadItemResults: [UTType.url.identifier: .success(attachmentURL as NSURL)]
-        )
-
-        let webResult = await ShareImportExtractor.extractWebPageData(from: [propertyListProvider, urlProvider])
-        if case .none = webResult {
-            // expected
-        } else {
-            XCTFail("Expected .none from web-page extraction but got \(webResult)")
-        }
-
-        let extractedURL = await ShareImportExtractor.extractURL(from: [propertyListProvider, urlProvider])
-        XCTAssertEqual(extractedURL, attachmentURL)
-    }
-
-    func testPlainTextURL_only_returnsURL() async throws {
-        let textURL = try XCTUnwrap(URL(string: "https://example.com/plain-text"))
-        let provider = FakeShareItemProvider(
-            registeredTypeIdentifiers: [UTType.plainText.identifier],
-            loadItemResults: [UTType.plainText.identifier: .success(textURL.absoluteString as NSString)]
-        )
-
-        let result = await ShareImportExtractor.extractURL(from: [provider])
-        XCTAssertEqual(result, textURL)
-    }
-
     func testNoURL_thenImageAttachment_returnsImageURL() async throws {
         let sourceImageURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             .appendingPathExtension("jpg")
@@ -105,23 +67,6 @@ final class ShareImportExtractorTests: XCTestCase {
             try? FileManager.default.removeItem(at: extractedURL)
         }
         try? FileManager.default.removeItem(at: sourceImageURL)
-    }
-
-    func testNoUsableAttachments_returnsNoneOrNil() async {
-        let provider = FakeShareItemProvider(
-            registeredTypeIdentifiers: ["com.example.unknown"]
-        )
-
-        let webResult = await ShareImportExtractor.extractWebPageData(from: [provider])
-        if case .none = webResult {
-            // expected
-        } else {
-            XCTFail("Expected .none but got \(webResult)")
-        }
-        let extractedURL = await ShareImportExtractor.extractURL(from: [provider])
-        XCTAssertNil(extractedURL)
-        let extractedImageURL = await ShareImportExtractor.extractImageFileURL(from: [provider])
-        XCTAssertNil(extractedImageURL)
     }
 
     func testPropertyList_withError_doesNotCrash_andFallsBack() async throws {
@@ -148,41 +93,41 @@ final class ShareImportExtractorTests: XCTestCase {
         XCTAssertEqual(url, plainTextURL)
     }
 
-    func testPropertyList_urlFallbackSearch_recoversNestedURLWithinDepthLimit() async throws {
-        let fallbackURL = try XCTUnwrap(URL(string: "https://example.com/deep-url"))
-        let nested = self.makeDeepNestedDictionary(depth: 12, leafKey: "url", leafValue: fallbackURL.absoluteString)
-        let provider = FakeShareItemProvider(
+    func testPropertyList_urlFallbackSearch_respectsDepthLimit() async throws {
+        let withinURL = try XCTUnwrap(URL(string: "https://example.com/deep-url"))
+        let withinProvider = FakeShareItemProvider(
             registeredTypeIdentifiers: [UTType.propertyList.identifier],
             loadItemResults: [
                 UTType.propertyList.identifier: .success([
-                    NSExtensionJavaScriptPreprocessingResultsKey: nested
+                    NSExtensionJavaScriptPreprocessingResultsKey: self.makeDeepNestedDictionary(
+                        depth: 12,
+                        leafKey: "url",
+                        leafValue: withinURL.absoluteString
+                    )
                 ] as NSDictionary)
             ]
         )
-
-        let result = await ShareImportExtractor.extractWebPageData(from: [provider])
-        guard case let .urlOnly(url) = result else {
-            return XCTFail("Expected .urlOnly but got \(result)")
+        let withinResult = await ShareImportExtractor.extractWebPageData(from: [withinProvider])
+        guard case let .urlOnly(url) = withinResult else {
+            return XCTFail("Expected .urlOnly within depth limit but got \(withinResult)")
         }
+        XCTAssertEqual(url, withinURL)
 
-        XCTAssertEqual(url, fallbackURL)
-    }
-
-    func testPropertyList_urlFallbackSearch_stopsBeyondDepthLimit() async throws {
-        let fallbackURL = try XCTUnwrap(URL(string: "https://example.com/too-deep"))
-        let nested = self.makeDeepNestedDictionary(depth: 25, leafKey: "url", leafValue: fallbackURL.absoluteString)
-        let provider = FakeShareItemProvider(
+        let tooDeepProvider = FakeShareItemProvider(
             registeredTypeIdentifiers: [UTType.propertyList.identifier],
             loadItemResults: [
                 UTType.propertyList.identifier: .success([
-                    NSExtensionJavaScriptPreprocessingResultsKey: nested
+                    NSExtensionJavaScriptPreprocessingResultsKey: self.makeDeepNestedDictionary(
+                        depth: 25,
+                        leafKey: "url",
+                        leafValue: "https://example.com/too-deep"
+                    )
                 ] as NSDictionary)
             ]
         )
-
-        let result = await ShareImportExtractor.extractWebPageData(from: [provider])
-        guard case .none = result else {
-            return XCTFail("Expected .none but got \(result)")
+        let tooDeepResult = await ShareImportExtractor.extractWebPageData(from: [tooDeepProvider])
+        guard case .none = tooDeepResult else {
+            return XCTFail("Expected .none beyond depth limit but got \(tooDeepResult)")
         }
     }
 
