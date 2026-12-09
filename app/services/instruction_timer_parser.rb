@@ -32,7 +32,7 @@ class InstructionTimerParser
 
       validate(step, by_step.fetch(index + 1, []))
     end
-  rescue Faraday::TimeoutError, Faraday::ConnectionFailed => e
+  rescue RubyLLM::ConnectionError, Faraday::TimeoutError, Faraday::ConnectionFailed => e
     Rails.logger.warn "[InstructionTimerParser] timeout: #{safe_error_message(e)}"
     nil
   rescue RubyLLM::Error => e

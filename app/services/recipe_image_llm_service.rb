@@ -13,7 +13,7 @@ class RecipeImageLlmService
 
     response = call_llm
     build_result(response.parsed)
-  rescue Faraday::TimeoutError, Faraday::ConnectionFailed => error
+  rescue RubyLLM::ConnectionError, Faraday::TimeoutError, Faraday::ConnectionFailed => error
     error_result("LLM request timed out: #{error.message}", :llm_timeout)
   rescue RubyLLM::Error => error
     error_result("LLM API error: #{error.message}", :llm_error)

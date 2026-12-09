@@ -46,7 +46,7 @@ gem "doorkeeper", "5.9.10"
 
 # Remote MCP server at /mcp (docs/mcp-server.md). Pinned because the transport's
 # challenge format and stateless JSON mode are asserted literally in test/integration/mcp_*_test.rb.
-gem "mcp", "1.12.0"
+gem "mcp", "1.13.1"
 
 # Windows does not include zoneinfo files, so bundle the tzinfo-data gem
 gem "tzinfo-data", platforms: %i[ windows jruby ]
