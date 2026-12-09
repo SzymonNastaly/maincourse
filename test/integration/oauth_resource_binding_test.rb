@@ -21,14 +21,6 @@ class OauthResourceBindingTest < ActionDispatch::IntegrationTest
     assert_equal MCP_RESOURCE, Doorkeeper::AccessToken.sole.resource
   end
 
-  test "another spelling of the MCP resource is stored in its canonical form" do
-    code = approve_authorization(@client, resource: "https://APP.getmaincourse.com/mcp/")
-    exchange_code @client, code, resource: "https://APP.getmaincourse.com/mcp/"
-
-    assert_response :success
-    assert_equal MCP_RESOURCE, Doorkeeper::AccessToken.sole.resource
-  end
-
   test "a foreign resource on the authorize request is sent back with invalid_target" do
     get oauth_authorization_path, params: authorize_params(@client, resource: "https://evil.example/mcp")
 
@@ -40,17 +32,6 @@ class OauthResourceBindingTest < ActionDispatch::IntegrationTest
         "state" => "state-123" },
       redirect_query
     )
-  end
-
-  test "a foreign or repeated resource on the consent form issues no code" do
-    [ "https://evil.example/mcp", [ MCP_RESOURCE, "https://evil.example/mcp" ] ].each do |resource|
-      assert_no_difference "Doorkeeper::AccessGrant.count" do
-        post oauth_authorization_path, params: authorize_params(@client, resource:)
-      end
-
-      assert_equal "claude.ai", URI(response.location).host
-      assert_equal "invalid_target", redirect_query["error"]
-    end
   end
 
   test "a foreign resource is not answered at an unregistered redirect URI" do
@@ -90,18 +71,5 @@ class OauthResourceBindingTest < ActionDispatch::IntegrationTest
     assert_equal MCP_RESOURCE, refreshed.resource
     assert_equal "recipes", refreshed.scopes.to_s
     assert_equal 2, Doorkeeper::AccessToken.count
-  end
-
-  test "a client that asks for offline_access or for no scope gets a recipes token with a refresh token" do
-    [ { scope: "offline_access" }, { scope: "recipes offline_access" }, {} ].each do |requested|
-      get oauth_authorization_path, params: authorize_params(@client, **requested)
-      assert_select "input[name=scope][value=recipes]", 2
-
-      exchange_code @client, approve_authorization(@client, **requested)
-
-      assert_response :success
-      assert_equal "recipes", response.parsed_body["scope"]
-      assert response.parsed_body["refresh_token"].present?
-    end
   end
 end

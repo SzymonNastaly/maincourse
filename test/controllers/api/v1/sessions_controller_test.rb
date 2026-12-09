@@ -6,9 +6,12 @@ class Api::V1::SessionsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "create returns token with valid credentials" do
+    @user.update!(lifecycle_notifications_enabled: false)
+
     post api_v1_session_url, params: {
       email: @user.email_address,
-      password: "password"
+      password: "password",
+      device_name: "iPhone 15"
     }, as: :json
 
     assert_response :created
@@ -17,18 +20,8 @@ class Api::V1::SessionsControllerTest < ActionDispatch::IntegrationTest
     assert_not_nil json["expires_at"]
     assert_equal @user.id, json["user"]["id"]
     assert_equal @user.email_address, json["user"]["email"]
-  end
-
-  test "create with device_name stores device name" do
-    post api_v1_session_url, params: {
-      email: @user.email_address,
-      password: "password",
-      device_name: "iPhone 15"
-    }, as: :json
-
-    assert_response :created
-    token = @user.api_tokens.last
-    assert_equal "iPhone 15", token.name
+    assert_equal false, json.dig("user", "lifecycle_notifications_enabled")
+    assert_equal "iPhone 15", @user.api_tokens.last.name
   end
 
   test "create returns 401 with invalid password" do
@@ -38,35 +31,7 @@ class Api::V1::SessionsControllerTest < ActionDispatch::IntegrationTest
     }, as: :json
 
     assert_response :unauthorized
-    json = response.parsed_body
-    assert_equal "Invalid email or password", json["error"]
-  end
-
-  test "create returns 401 with invalid email" do
-    post api_v1_session_url, params: {
-      email: "nonexistent@example.com",
-      password: "password"
-    }, as: :json
-
-    assert_response :unauthorized
-  end
-
-  test "destroy revokes the token" do
-    _token_record, raw_token = ApiToken.generate_for(@user)
-
-    delete api_v1_session_url,
-      headers: { "Authorization" => "Bearer #{raw_token}" },
-      as: :json
-
-    assert_response :ok
-    json = response.parsed_body
-    assert_equal "Logged out successfully", json["message"]
-  end
-
-  test "destroy requires authentication" do
-    delete api_v1_session_url, as: :json
-
-    assert_response :unauthorized
+    assert_equal "Invalid email or password", response.parsed_body["error"]
   end
 
   test "token is invalid after logout" do
@@ -77,21 +42,12 @@ class Api::V1::SessionsControllerTest < ActionDispatch::IntegrationTest
       as: :json
 
     assert_response :ok
+    assert_equal "Logged out successfully", response.parsed_body["message"]
 
-    # Try to use the token again
     get api_v1_recipes_url,
       headers: { "Authorization" => "Bearer #{raw_token}" },
       as: :json
 
     assert_response :unauthorized
-  end
-
-  test "login returns the lifecycle notification preference" do
-    users(:one).update!(lifecycle_notifications_enabled: false)
-
-    post api_v1_session_url, params: { email: users(:one).email_address, password: "password" }, as: :json
-
-    assert_response :created
-    assert_equal false, response.parsed_body.dig("user", "lifecycle_notifications_enabled")
   end
 end

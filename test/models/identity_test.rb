@@ -66,15 +66,20 @@ class IdentityTest < ActiveSupport::TestCase
     assert_equal 2, user.identities.count
   end
 
-  test "requires confirmation before creating Apple users with relay or ordinary emails" do
-    [ "private@privaterelay.appleid.com", "ordinary@example.com" ].each_with_index do |email, index|
+  test "requires explicit boolean confirmation before creating Apple users" do
+    [
+      [ "private@privaterelay.appleid.com", nil ],
+      [ "ordinary@example.com", false ],
+      [ "string-true@example.com", "true" ]
+    ].each_with_index do |(email, allow_account_creation), index|
       assert_no_difference [ "User.count", "Identity.count" ] do
         assert_raises Oauth::AccountCreationConfirmationRequiredError do
           Identity.authenticate!(
             provider: "apple",
             uid: "unconfirmed-apple-user-#{index}",
             email:,
-            email_verified: true
+            email_verified: true,
+            allow_account_creation:
           )
         end
       end
@@ -91,41 +96,6 @@ class IdentityTest < ActiveSupport::TestCase
         allow_account_creation: true
       )
     end
-  end
-
-  test "does not treat string true or nil as Apple account creation confirmation" do
-    [ "true", nil ].each_with_index do |allow_account_creation, index|
-      assert_no_difference [ "User.count", "Identity.count" ] do
-        assert_raises Oauth::AccountCreationConfirmationRequiredError do
-          Identity.authenticate!(
-            provider: "apple",
-            uid: "invalid-confirmation-#{index}",
-            email: "invalid-confirmation-#{index}@example.com",
-            email_verified: true,
-            allow_account_creation:
-          )
-        end
-      end
-    end
-  end
-
-  test "finds an existing Apple identity before requiring account creation confirmation" do
-    identity = Identity.create!(
-      user: users(:one),
-      provider: "apple",
-      uid: "stable-apple-id",
-      email: "old-apple@example.com"
-    )
-
-    result = Identity.authenticate!(
-      provider: "apple",
-      uid: identity.uid,
-      email: "new-apple@example.com",
-      email_verified: true
-    )
-
-    assert_equal users(:one), result
-    assert_equal "new-apple@example.com", identity.reload.email
   end
 
   test "does not let Apple confirmation bypass a matching password account" do

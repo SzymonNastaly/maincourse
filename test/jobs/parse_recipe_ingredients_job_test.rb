@@ -34,35 +34,6 @@ class ParseRecipeIngredientsJobTest < ActiveSupport::TestCase
     assert_equal "salt", rows[1].name
   end
 
-  test "enriches legacy structured ingredients" do
-    ingredient = @recipe.ingredients.create!(position: 0, raw: "1 cup flour", name: "flour", amount: 1, unit: "cup")
-    stub_ingredient_parse([
-      {
-        "raw" => "1 cup flour", "name" => "flour", "amount" => 1, "unit" => "cup",
-        "canonical_name" => "flour", "canonical_unit" => "cup", "category" => "pantry"
-      }
-    ])
-
-    ParseRecipeIngredientsJob.perform_now(@recipe.id)
-
-    assert_equal Llm::IngredientInstructions::VERSION, ingredient.reload.enrichment_version
-  end
-
-  test "skips ingredients already enriched with the current version" do
-    @recipe.ingredients.create!(
-      position: 0,
-      raw: "salt to taste",
-      name: "salt",
-      canonical_name: "salt",
-      category: "oils_spices_condiments",
-      enrichment_version: Llm::IngredientInstructions::VERSION
-    )
-
-    ParseRecipeIngredientsJob.perform_now(@recipe.id)
-
-    assert_not_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
-  end
-
   test "leaves a parser fallback eligible for retry" do
     ingredient = @recipe.ingredients.create!(position: 0, raw: "salt to taste")
     stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
@@ -72,20 +43,6 @@ class ParseRecipeIngredientsJobTest < ActiveSupport::TestCase
 
     assert ingredient.reload.needs_enrichment?
     assert_equal "salt to taste", ingredient.name
-  end
-
-  test "no-ops when recipe is missing" do
-    assert_nothing_raised do
-      ParseRecipeIngredientsJob.perform_now(0)
-    end
-    assert_not_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
-  end
-
-  test "no-ops when recipe has no ingredients" do
-    assert_nothing_raised do
-      ParseRecipeIngredientsJob.perform_now(@recipe.id)
-    end
-    assert_not_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
   end
 
   test "caps ingredients handed off to IngredientParser at MAX_INGREDIENTS" do

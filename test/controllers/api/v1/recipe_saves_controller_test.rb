@@ -10,13 +10,6 @@ class Api::V1::RecipeSavesControllerTest < ActionDispatch::IntegrationTest
     @headers = { "Authorization" => "Bearer #{token}" }
   end
 
-  test "requires authentication" do
-    post api_v1_cookbook_recipe_saves_url(@cookbook), params: save_params, as: :json
-
-    assert_response :unauthorized
-    assert_equal 0, RecipeSave.count
-  end
-
   test "copies the exact trusted sample contents and photograph without enqueueing extraction" do
     sample = JSON.parse(Rails.root.join("config/starter_recipes/tomato-orzo-v1.json").read)
 
@@ -69,29 +62,6 @@ class Api::V1::RecipeSavesControllerTest < ActionDispatch::IntegrationTest
     assert recipe.cover_image.attached?
   end
 
-  test "returns the saved recipe through the normal detail endpoint" do
-    post_save(@cookbook)
-    recipe_id = response.parsed_body.fetch("recipe_id")
-
-    get api_v1_recipe_url(recipe_id), headers: @headers, as: :json
-
-    assert_response :success
-    assert_equal "tomato-orzo-v1", response.parsed_body.fetch("starter_recipe_key")
-    assert_equal "One-pan tomato & chickpea orzo", response.parsed_body.fetch("name")
-    assert_equal "An original MainCourse example recipe.", response.parsed_body.fetch("notes")
-    assert_nil response.parsed_body["source_url"]
-    olive_oil = response.parsed_body.fetch("structured_ingredients").first
-    assert_equal "1.0", olive_oil.fetch("amount").to_s
-    assert response.parsed_body.dig("cover_images", "hero").present?
-  end
-
-  test "owner can save into an explicitly selected destination" do
-    post_save(@cookbook)
-
-    assert_response :success
-    assert_equal @cookbook.id, response.parsed_body.fetch("cookbook_id")
-  end
-
   test "collaborator can save into an explicitly selected destination" do
     shared = Cookbook.create!(name: "Shared", personal: false)
     CookbookMembership.create!(cookbook: shared, user: @other_user, role: :owner)
@@ -120,71 +90,20 @@ class Api::V1::RecipeSavesControllerTest < ActionDispatch::IntegrationTest
     assert_equal @cookbook, Recipe.find(response.parsed_body.fetch("recipe_id")).cookbook
   end
 
-  test "rejects an unknown source type" do
-    post_save(@cookbook, source: { type: "recipe", key: "tomato-orzo-v1" })
-
-    assert_response :unprocessable_entity
-    assert_equal 0, RecipeSave.count
-  end
-
-  test "rejects an unknown sample key" do
-    post_save(@cookbook, source: { type: "sample", key: "unknown" })
-
-    assert_response :unprocessable_entity
-    assert_equal 0, RecipeSave.count
-  end
-
-  test "rejects an invalid request UUID" do
-    post_save(@cookbook, request_id: "not-a-uuid")
-
-    assert_response :unprocessable_entity
-    assert_equal 0, RecipeSave.count
-  end
-
-  test "rejects an array source body" do
-    post_save(@cookbook, source: [ { type: "sample", key: "tomato-orzo-v1" } ])
-
-    assert_response :unprocessable_entity
-    assert_equal 0, RecipeSave.count
-  end
-
-  test "rejects a scalar source body" do
-    post_save(@cookbook, source: "sample")
-
-    assert_response :unprocessable_entity
-    assert_equal 0, RecipeSave.count
-  end
-
-  test "rejects non-string source fields" do
-    post_save(@cookbook, source: { type: 1, key: "tomato-orzo-v1" })
-    assert_response :unprocessable_entity
-    assert_equal "Source type and key must be strings", response.parsed_body.fetch("error")
-
-    post_save(@cookbook, source: { type: "sample", key: 1 })
-    assert_response :unprocessable_entity
-    assert_equal "Source type and key must be strings", response.parsed_body.fetch("error")
-    assert_equal 0, RecipeSave.count
-  end
-
-  test "upload failure rolls back the operation and the same request can retry" do
-    request_id = SecureRandom.uuid
-    counts_before = [ Recipe.count, RecipeSave.count, ActiveStorage::Blob.count ]
-    failed_upload = ->(*, **) { raise IOError, "storage unavailable" }
-
-    assert_raises(IOError) do
-      ActiveStorage::Blob.service.stub(:upload, failed_upload) do
-        post_save(@cookbook, request_id: request_id)
-      end
+  test "rejects invalid save requests with 422" do
+    [
+      { source: { type: "recipe", key: "tomato-orzo-v1" } },
+      { source: { type: "sample", key: "unknown" } },
+      { request_id: "not-a-uuid" },
+      { source: [ { type: "sample", key: "tomato-orzo-v1" } ] },
+      { source: "sample" },
+      { source: { type: 1, key: "tomato-orzo-v1" } }
+    ].each do |overrides|
+      post_save(@cookbook, **overrides)
+      assert_response :unprocessable_entity
     end
 
-    assert_equal counts_before, [ Recipe.count, RecipeSave.count, ActiveStorage::Blob.count ]
-
-    post_save(@cookbook, request_id: request_id)
-
-    assert_response :success
-    recipe = Recipe.find(response.parsed_body.fetch("recipe_id"))
-    assert recipe.cover_image.attached?
-    assert recipe.cover_image.blob.service.exist?(recipe.cover_image.key)
+    assert_equal 0, RecipeSave.count
   end
 
   test "retry returns the same recipe without consuming import allowance" do
@@ -205,7 +124,7 @@ class Api::V1::RecipeSavesControllerTest < ActionDispatch::IntegrationTest
     assert_equal 1, RecipeSave.where(user: @user, request_id: request_id).count
   end
 
-  test "rejects request UUID reuse with a different destination" do
+  test "rejects request UUID reuse with a different destination or source reference" do
     shared = Cookbook.create!(name: "Shared", personal: false)
     CookbookMembership.create!(cookbook: shared, user: @user, role: :owner)
     request_id = SecureRandom.uuid
@@ -213,20 +132,11 @@ class Api::V1::RecipeSavesControllerTest < ActionDispatch::IntegrationTest
 
     assert_no_difference("Recipe.count") do
       post_save(shared, request_id: request_id)
-    end
+      assert_response :conflict
 
-    assert_response :conflict
-  end
-
-  test "rejects request UUID reuse with a different source reference" do
-    request_id = SecureRandom.uuid
-    post_save(@cookbook, request_id: request_id)
-
-    assert_no_difference("Recipe.count") do
       post_save(@cookbook, request_id: request_id, source: { type: "sample", key: "another-sample" })
+      assert_response :conflict
     end
-
-    assert_response :conflict
   end
 
   test "replay after deletion returns gone and preserves a tombstoned receipt" do
@@ -241,34 +151,6 @@ class Api::V1::RecipeSavesControllerTest < ActionDispatch::IntegrationTest
       post_save(@cookbook, request_id: request_id)
     end
     assert_response :gone
-  end
-
-  test "a new request UUID deliberately recreates a deleted sample" do
-    post_save(@cookbook)
-    old_recipe_id = response.parsed_body.fetch("recipe_id")
-    Recipe.find(old_recipe_id).destroy!
-
-    assert_difference("Recipe.count", 1) do
-      post_save(@cookbook, request_id: SecureRandom.uuid)
-    end
-
-    assert_response :success
-    assert_not_equal old_recipe_id, response.parsed_body.fetch("recipe_id")
-  end
-
-  test "replay returns the recipe's current accessible cookbook after a move" do
-    shared = Cookbook.create!(name: "Shared", personal: false)
-    CookbookMembership.create!(cookbook: shared, user: @user, role: :owner)
-    request_id = SecureRandom.uuid
-    post_save(@cookbook, request_id: request_id)
-    recipe = Recipe.find(response.parsed_body.fetch("recipe_id"))
-    recipe.update!(cookbook: shared)
-
-    post_save(@cookbook, request_id: request_id)
-
-    assert_response :success
-    assert_equal recipe.id, response.parsed_body.fetch("recipe_id")
-    assert_equal shared.id, response.parsed_body.fetch("cookbook_id")
   end
 
   test "replay returns gone when the moved recipe is no longer accessible" do

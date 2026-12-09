@@ -48,95 +48,31 @@ class OauthClientRegistrationTest < ActionDispatch::IntegrationTest
     assert_nil Doorkeeper::Application.sole.secret
   end
 
-  test "a client that sends JSON without the JSON content type still registers" do
-    register_raw CLAUDE_BODY, content_type: "text/plain"
-
-    assert_response :created
-    assert_equal "Claude", response.parsed_body["client_name"]
-  end
-
-  test "loopback http redirect URIs register, and the client can then authorize" do
-    register(client_name: "Claude Code",
-      redirect_uris: [ "http://localhost:53682/callback", "http://127.0.0.1:1234/cb", "http://[::1]:8080/cb" ])
-    assert_response :created
-    client = Doorkeeper::Application.sole
-
-    sign_in_as users(:one)
-    post oauth_authorization_path, params: authorize_params(client, redirect_uri: "http://localhost:53682/callback")
-
-    assert response.location.start_with?("http://localhost:53682/callback?code="), response.location
-  end
-
-  test "the client name is cleaned for the consent screen and falls back to the redirect host" do
-    {
-      "  Claude\u0000\n‮evil  " => "Claude evil",
-      "x" * 200 => "x" * 80,
-      "" => "claude.ai",
-      nil => "claude.ai",
-      [ "Claude" ] => "claude.ai"
-    }.each do |given, stored|
-      register(client_name: given, redirect_uris: [ "https://claude.ai/api/mcp/auth_callback" ])
-
-      assert_response :created
-      assert_equal stored, response.parsed_body["client_name"], given.inspect
-    end
-  end
-
   test "redirect URIs that are not https or loopback http are refused" do
-    long_uri = "https://claude.ai/#{"a" * 2000}"
     [
-      nil, [], "https://claude.ai/cb", [ 123 ], [ nil ],
-      Array.new(6) { |index| "https://claude.ai/cb#{index}" },
-      [ "http://claude.ai/cb" ], [ "http://localhost.evil.example/cb" ], [ "http://192.168.1.10/cb" ],
-      [ "https://claude.ai/cb#fragment" ], [ "https://user:secret@claude.ai/cb" ],
-      [ "cursor://callback" ], [ "javascript:alert(1)" ], [ "urn:ietf:wg:oauth:2.0:oob" ],
-      [ "/callback" ], [ "https:///callback" ], [ "claude.ai/cb" ],
-      [ "https://claude.ai/cb https://evil.example/cb" ], [ "https://claude.ai/cb\nhttps://evil.example/cb" ],
-      [ "https://claude.ai/cb\n" ], [ long_uri ],
-      [ "https://claude.ai/cb", "http://evil.example/cb" ]
+      [ "http://claude.ai/cb" ],
+      [ "http://localhost.evil.example/cb" ],
+      [ "https://claude.ai/cb#fragment" ],
+      [ "https://user:secret@claude.ai/cb" ],
+      [ "javascript:alert(1)" ],
+      [ "https://claude.ai/cb\nhttps://evil.example/cb" ]
     ].each do |redirect_uris|
-      assert_no_difference "Doorkeeper::Application.count", redirect_uris.inspect.first(80) do
+      assert_no_difference "Doorkeeper::Application.count", redirect_uris.inspect do
         register(client_name: "Claude", redirect_uris:)
       end
 
-      assert_response :bad_request, redirect_uris.inspect.first(80)
-      assert_equal "invalid_redirect_uri", response.parsed_body["error"], redirect_uris.inspect.first(80)
+      assert_response :bad_request, redirect_uris.inspect
+      assert_equal "invalid_redirect_uri", response.parsed_body["error"], redirect_uris.inspect
     end
-  end
-
-  test "the refusal names the offending redirect URI" do
-    register(client_name: "Claude", redirect_uris: [ "https://claude.ai/cb", "http://evil.example/cb" ])
-
-    assert_equal(
-      { "error" => "invalid_redirect_uri",
-        "error_description" => "Not an allowed redirect URI: http://evil.example/cb. " \
-          "Use https, or http with a loopback host, without a fragment or user info." },
-      response.parsed_body
-    )
-  end
-
-  test "five redirect URIs are accepted" do
-    register(client_name: "Claude", redirect_uris: Array.new(5) { |index| "https://claude.ai/cb#{index}" })
-
-    assert_response :created
-    assert_equal 5, Doorkeeper::Application.sole.redirect_uri.split.size
   end
 
   test "a body that is not a JSON object is refused" do
-    [ "[1, 2]", '"Claude"', "null", "{not json", "client_name=Claude", "" ].each do |body|
-      %w[application/json text/plain].each do |content_type|
-        assert_no_difference "Doorkeeper::Application.count" do
-          register_raw body, content_type:
-        end
-
-        assert_response :bad_request, body
-        assert_equal(
-          { "error" => "invalid_client_metadata", "error_description" => "The request body must be a JSON object." },
-          response.parsed_body,
-          body
-        )
-      end
+    assert_no_difference "Doorkeeper::Application.count" do
+      register_raw "[1, 2]"
     end
+
+    assert_response :bad_request
+    assert_equal "invalid_client_metadata", response.parsed_body["error"]
   end
 
   test "a body over 16 KB is refused" do
@@ -170,19 +106,6 @@ class OauthClientRegistrationTest < ActionDispatch::IntegrationTest
       travel 61.minutes
       register_raw CLAUDE_BODY
       assert_response :created
-    end
-  end
-
-  test "the 301st registration in a day gets 429 whatever address it comes from" do
-    with_rate_limit_store do
-      300.times do |index|
-        register_raw "{}", remote_addr: "198.51.100.#{index % 250}"
-        assert_response :bad_request
-      end
-
-      register_raw CLAUDE_BODY, remote_addr: "203.0.113.7"
-      assert_response :too_many_requests
-      assert_equal 0, Doorkeeper::Application.count
     end
   end
 

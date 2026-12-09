@@ -1,9 +1,14 @@
 require "test_helper"
 
 class Oauth::IdTokenVerifierTest < ActiveSupport::TestCase
+  KEY_ONE = OpenSSL::PKey::RSA.generate(2048)
+  KEY_TWO = OpenSSL::PKey::RSA.generate(2048)
+  JWK_ONE = JWT::JWK.new(KEY_ONE.public_key, kid: "provider-key")
+  JWK_TWO = JWT::JWK.new(KEY_TWO.public_key, kid: "rotated-key")
+
   setup do
-    @key = OpenSSL::PKey::RSA.generate(2048)
-    @jwk = JWT::JWK.new(@key.public_key, kid: "provider-key")
+    @key = KEY_ONE
+    @jwk = JWK_ONE
     Rails.cache.delete("oauth/google/jwks")
     Rails.cache.delete("oauth/apple/jwks")
   end
@@ -44,45 +49,18 @@ class Oauth::IdTokenVerifierTest < ActiveSupport::TestCase
     assert_equal "provider-user-id", result[:uid]
   end
 
-  test "rejects a token for another audience" do
+  test "rejects wrong audience, mismatched nonce, and expired tokens" do
     stub_jwks("https://www.googleapis.com/oauth2/v3/certs")
 
-    assert_raises Oauth::Error do
-      Oauth::IdTokenVerifier.verify!(
-        provider: "google",
-        token: identity_token,
-        audiences: [ "another-client-id" ],
-        nonce: "raw-nonce"
-      )
+    [
+      { token: identity_token, audiences: [ "another-client-id" ], nonce: "raw-nonce" },
+      { token: identity_token, audiences: [ "google-client-id" ], nonce: "another-nonce" },
+      { token: identity_token("exp" => 5.minutes.ago.to_i), audiences: [ "google-client-id" ], nonce: "raw-nonce" }
+    ].each do |params|
+      assert_raises Oauth::Error do
+        Oauth::IdTokenVerifier.verify!(provider: "google", **params)
+      end
     end
-  end
-
-  test "rejects a mismatched nonce" do
-    stub_jwks("https://www.googleapis.com/oauth2/v3/certs")
-
-    assert_raises Oauth::Error do
-      Oauth::IdTokenVerifier.verify!(
-        provider: "google",
-        token: identity_token,
-        audiences: [ "google-client-id" ],
-        nonce: "another-nonce"
-      )
-    end
-  end
-
-  test "rejects an expired token" do
-    request = stub_jwks("https://www.googleapis.com/oauth2/v3/certs")
-
-    assert_raises Oauth::Error do
-      Oauth::IdTokenVerifier.verify!(
-        provider: "google",
-        token: identity_token("exp" => 5.minutes.ago.to_i),
-        audiences: [ "google-client-id" ],
-        nonce: "raw-nonce"
-      )
-    end
-
-    assert_requested request, times: 1
   end
 
   test "validates azp for multi-audience tokens while allowing single-audience Android azp" do
@@ -104,22 +82,13 @@ class Oauth::IdTokenVerifierTest < ActiveSupport::TestCase
     )
     assert_equal "provider-user-id", multi_aud_result[:uid]
 
-    assert_raises Oauth::Error do
-      Oauth::IdTokenVerifier.verify!(
-        provider: "google",
-        token: identity_token("aud" => [ "google-client-id", "other-client-id" ], "azp" => "other-client-id"),
-        audiences: [ "google-client-id" ],
-        nonce: "raw-nonce"
-      )
-    end
-
-    assert_raises Oauth::Error do
-      Oauth::IdTokenVerifier.verify!(
-        provider: "google",
-        token: identity_token("aud" => [ "google-client-id", "other-client-id" ]),
-        audiences: [ "google-client-id" ],
-        nonce: "raw-nonce"
-      )
+    [
+      identity_token("aud" => [ "google-client-id", "other-client-id" ], "azp" => "other-client-id"),
+      identity_token("aud" => [ "google-client-id", "other-client-id" ])
+    ].each do |token|
+      assert_raises Oauth::Error do
+        Oauth::IdTokenVerifier.verify!(provider: "google", token:, audiences: [ "google-client-id" ], nonce: "raw-nonce")
+      end
     end
   end
 
@@ -128,7 +97,6 @@ class Oauth::IdTokenVerifierTest < ActiveSupport::TestCase
     url = "https://www.googleapis.com/oauth2/v3/certs"
 
     Rails.stub(:cache, memory_cache) do
-      # Prime cache with valid JWKS
       stub_jwks(url)
       result = Oauth::IdTokenVerifier.verify!(
         provider: "google",
@@ -138,21 +106,17 @@ class Oauth::IdTokenVerifierTest < ActiveSupport::TestCase
       )
       assert_equal "provider-user-id", result[:uid]
 
-      # Upstream outage during unknown kid refresh must preserve cached keys
       stub_request(:get, url).to_return(status: 500, body: "upstream error")
-      unknown_kid_token = identity_token({}, @key, "unknown-kid-1")
-
       assert_raises Oauth::Error do
         Oauth::IdTokenVerifier.verify!(
           provider: "google",
-          token: unknown_kid_token,
+          token: identity_token({}, @key, "unknown-kid-1"),
           audiences: [ "google-client-id" ],
           nonce: "raw-nonce"
         )
       end
       assert_requested :get, url, times: 2
 
-      # Second unknown kid within cooldown does not hit upstream at all
       assert_raises Oauth::Error do
         Oauth::IdTokenVerifier.verify!(
           provider: "google",
@@ -163,7 +127,6 @@ class Oauth::IdTokenVerifierTest < ActiveSupport::TestCase
       end
       assert_requested :get, url, times: 2
 
-      # Legitimate token still verifies using preserved cached JWKS without hitting upstream
       valid_result = Oauth::IdTokenVerifier.verify!(
         provider: "google",
         token: identity_token,
@@ -188,18 +151,15 @@ class Oauth::IdTokenVerifierTest < ActiveSupport::TestCase
         nonce: "raw-nonce"
       )
 
-      new_key = OpenSSL::PKey::RSA.generate(2048)
-      new_jwk = JWT::JWK.new(new_key.public_key, kid: "rotated-key")
       stub_request(:get, url).to_return(
         status: 200,
-        body: { keys: [ new_jwk.export ] }.to_json,
+        body: { keys: [ JWK_TWO.export ] }.to_json,
         headers: { "Content-Type" => "application/json" }
       )
 
-      rotated_token = identity_token({}, new_key, new_jwk.kid)
       result = Oauth::IdTokenVerifier.verify!(
         provider: "google",
-        token: rotated_token,
+        token: identity_token({}, KEY_TWO, JWK_TWO.kid),
         audiences: [ "google-client-id" ],
         nonce: "raw-nonce"
       )

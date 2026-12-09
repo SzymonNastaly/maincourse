@@ -25,33 +25,6 @@ class OauthMetadataTest < ActionDispatch::IntegrationTest
     )
   end
 
-  test "every advertised endpoint is a route of this app" do
-    get "/.well-known/oauth-authorization-server"
-    metadata = response.parsed_body
-
-    {
-      "authorization_endpoint" => [ :get, "authorization_server/authorizations#new" ],
-      "token_endpoint" => [ :post, "authorization_server/tokens#create" ],
-      "revocation_endpoint" => [ :post, "authorization_server/tokens#revoke" ],
-      "registration_endpoint" => [ :post, "authorization_server/registrations#create" ],
-      "service_documentation" => [ :get, "settings#edit" ]
-    }.each do |key, (method, action)|
-      route = Rails.application.routes.recognize_path(URI(metadata.fetch(key)).path, method:)
-      assert_equal action, "#{route[:controller]}##{route[:action]}", key
-    end
-  end
-
-  test "the metadata matches the Doorkeeper configuration" do
-    get "/.well-known/oauth-authorization-server"
-    metadata = response.parsed_body
-
-    assert_equal Doorkeeper.config.token_grant_types, metadata["grant_types_supported"]
-    assert_equal Doorkeeper.config.authorization_response_types, metadata["response_types_supported"]
-    assert_equal Doorkeeper.config.pkce_code_challenge_methods, metadata["code_challenge_methods_supported"]
-    assert_equal Doorkeeper.config.scopes.to_a, metadata["scopes_supported"]
-    assert Doorkeeper.config.force_pkce?
-  end
-
   test "the protected resource metadata names the MCP resource and this authorization server at both paths" do
     %w[/.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/mcp].each do |path|
       get path

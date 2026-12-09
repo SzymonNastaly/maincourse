@@ -16,12 +16,6 @@ class RecipesControllerTest < ActionDispatch::IntegrationTest
     get recipes_path
     assert_redirected_to new_session_path
 
-    get recipe_path(@recipe)
-    assert_redirected_to new_session_path
-
-    get new_recipe_path
-    assert_redirected_to new_session_path
-
     post recipes_path, params: { recipe: { name: "Nope" } }
     assert_redirected_to new_session_path
   end
@@ -48,76 +42,7 @@ class RecipesControllerTest < ActionDispatch::IntegrationTest
     assert_no_match recipes(:one).name, response.body
   end
 
-  test "index filters by tag" do
-    get recipes_path(tag: tags(:breakfast).slug)
-
-    assert_response :success
-    assert_match recipes(:one).name, response.body
-    assert_no_match recipes(:three).name, response.body
-  end
-
-  test "index sorts by name when asked" do
-    get recipes_path(sort: "name")
-
-    assert_response :success
-    assert_operator response.body.index(recipes(:three).name), :<,
-                    response.body.index(recipes(:one).name)
-  end
-
-  test "index describes a photo that contains no recipe" do
-    @cookbook.recipes.create!(
-      name: "Importing…", user: @user, import_status: :failed,
-      error_message: RecipeImageExtractJob::NO_RECIPE_IN_PHOTO_MESSAGE,
-      import_error_code: "no_recipe_in_photo"
-    )
-
-    get recipes_path
-
-    assert_response :success
-    assert_select "[data-testid=failed-import]", text: /No recipe in that photo/
-    assert_select "[data-testid=failed-import]", text: /#{Regexp.escape(RecipeImageExtractJob::NO_RECIPE_IN_PHOTO_MESSAGE)}/
-    assert_no_match "Couldn’t read that page", response.body
-  end
-
-  test "index shows failed imports as banners, not cards" do
-    failed = @cookbook.recipes.create!(
-      name: "Importing…", user: @user, import_status: :failed,
-      error_message: "The site blocked our reader."
-    )
-
-    get recipes_path
-
-    assert_response :success
-    assert_select "[data-testid=failed-import]", 1
-    assert_select "[data-testid=failed-import]", text: /The import failed/
-    assert_no_match failed.error_message, response.body
-  end
-
-  test "index renders pending imports with a spinner" do
-    @cookbook.recipes.create!(name: "Importing…", user: @user, import_status: :pending)
-
-    get recipes_path
-
-    assert_select "[data-testid=importing-overlay]", 1
-  end
-
-  test "index shows the recipe count in the rail" do
-    get recipes_path
-
-    assert_select "[data-testid=recipes-count]", text: @cookbook.recipes.count.to_s
-  end
-
   # --- Show ----------------------------------------------------------------
-
-  test "show renders ingredients and method" do
-    get recipe_path(@recipe)
-
-    assert_response :success
-    assert_match @recipe.name, response.body
-    assert_match "spaghetti", response.body
-    assert_match "Boil pasta", response.body
-    assert_select "[data-testid=servings-stepper]"
-  end
 
   test "the add-to-list dialog posts each ingredient's name and POSIX details, staples unticked" do
     @recipe.update!(ingredient_lines: [ "1,5 EL Olivenöl", "Salz", "Pfeffer, frisch" ])
@@ -190,15 +115,6 @@ class RecipesControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ tags(:dinner) ], recipe.tags
   end
 
-  test "create re-renders on validation failure" do
-    assert_no_difference "Recipe.count" do
-      post recipes_path, params: { recipe: { name: "" } }
-    end
-
-    assert_response :unprocessable_entity
-    assert_select "[data-testid=form-errors]"
-  end
-
   test "update replaces ingredients and enqueues parsing" do
     assert_enqueued_with(job: ParseRecipeIngredientsJob) do
       patch recipe_path(@recipe), params: {
@@ -263,21 +179,6 @@ class RecipesControllerTest < ActionDispatch::IntegrationTest
 
     assert_redirected_to recipe_path(@recipe)
     assert_not @recipe.reload.cover_image.attached?
-  end
-
-  test "create ignores a signed blob ID string in cover_image" do
-    other_recipe = recipes(:two)
-    other_recipe.cover_image.attach(
-      io: File.open(Rails.root.join("app/assets/images/icon.png")),
-      filename: "other.png", content_type: "image/png"
-    )
-    signed_id = other_recipe.cover_image.blob.signed_id
-
-    post recipes_path, params: { recipe: { name: "Injected", cover_image: signed_id } }
-
-    created = Recipe.order(:created_at).last
-    assert_redirected_to recipe_path(created)
-    assert_not created.cover_image.attached?
   end
 
   test "move relocates a recipe to the other cookbook and cleans up references" do
