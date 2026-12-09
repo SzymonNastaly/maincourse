@@ -16,7 +16,7 @@ struct OpenRecipeIntent: OpenIntent {
 
 /// "Add oat milk to my MainCourse shopping list", without opening the app.
 struct AddToShoppingListIntent: AppIntent {
-    static let title: LocalizedStringResource = "Add to Shopping List"
+    static let title: LocalizedStringResource = "Add Item to Shopping List"
     static let description = IntentDescription("Adds an item to the active cookbook's shopping list.")
 
     @Parameter(title: "Item", requestValueDialog: "What do you want to add?")
@@ -49,7 +49,7 @@ struct MainCourseShortcuts: AppShortcutsProvider {
                 "Add to my \(.applicationName) shopping list",
                 "Add something to \(.applicationName)"
             ],
-            shortTitle: "Add to Shopping List",
+            shortTitle: "Add Item to Shopping List",
             systemImageName: "cart.badge.plus"
         )
         AppShortcut(

@@ -56,6 +56,28 @@ final class LocalizationTests: XCTestCase {
         }
     }
 
+    func testWidgetAndIntentStringsAreTranslated() throws {
+        let plugins = try XCTUnwrap(Bundle.main.builtInPlugInsURL)
+        let widgets = try XCTUnwrap(Bundle(url: plugins.appendingPathComponent("MainCourseWidgets.appex")))
+        let expected = [
+            (
+                widgets,
+                "Localizable",
+                "Shopping by Aisle",
+                ["de": "Einkauf nach Abteilung", "pl": "Zakupy według działów"]
+            ),
+            (widgets, "Localizable", "Produce", ["de": "Obst & Gemüse", "pl": "Owoce i warzywa"]),
+            (Bundle.main, "Localizable", "Open Recipe", ["de": "Rezept öffnen", "pl": "Otwórz przepis"])
+        ]
+        for (bundle, table, key, translations) in expected {
+            for (language, value) in translations {
+                let path = try XCTUnwrap(bundle.path(forResource: language, ofType: "lproj"), "\(language) \(key)")
+                let localized = try XCTUnwrap(Bundle(path: path))
+                XCTAssertEqual(localized.localizedString(forKey: key, value: "missing", table: table), value)
+            }
+        }
+    }
+
     func testRecipeCountUsesGermanAndPolishPlurals() {
         func count(_ n: Int, _ id: String) -> String {
             String(localized: LocalizedStringResource("\(n) recipes", locale: Locale(identifier: id)))

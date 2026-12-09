@@ -4,7 +4,7 @@ The iOS app uses Apple's String Catalogs with English (`en`) as the development
 language. Language selection belongs to iOS: follow the system preference and
 the built-in per-app language setting. There is no in-app language override.
 The app ships English (source and fallback), German (`de`) and Polish (`pl`),
-matching Android and web. Both languages are in all five catalogs.
+matching Android and web. Both languages are in all seven catalogs.
 
 Terminology and tone (informal, direct) follow the glossary in
 `android-localization.md`; reuse Android/web wording for strings that overlap.
@@ -18,6 +18,15 @@ and `other`. Prefer colon constructions over declining interpolated names.
   and its app-owned errors, including shared Swift sources such as `APIError`.
 - `hauptgang-ios/CookingTimersWidget/Localizable.xcstrings`: the cooking-timer
   Live Activity and its buttons, including the shared `CookingTimerAlarm.swift`.
+- `hauptgang-ios/MainCourseWidgets/Localizable.xcstrings`: the Home Screen widgets,
+  their gallery names and descriptions, the Control Center control, and the shared
+  sources the extension compiles, such as the shopping aisle names.
+- `hauptgang-ios/Hauptgang/Resources/AppShortcuts.xcstrings`: the Siri phrases in
+  `MainCourseShortcuts.swift`. Each English phrase list is one entry whose translations
+  are lists too, and every phrase must keep `${applicationName}`. The build compiles
+  them into each language's `nlu.appintents`, not into a strings table. Siri does not
+  speak Polish, so the `pl` phrases only reach Shortcuts and Spotlight. The intents'
+  titles, parameter names and dialogs live in the app's `Localizable.xcstrings`.
 - `InfoPlist.xcstrings` in the app and share extension directories: camera and
   alarm permission text and bundle display names. MainCourse stays
   untranslated as a brand name.
@@ -97,7 +106,9 @@ bin/ios-localize --derived-data /path/to/the/builds/DerivedData/Hauptgang-...
 Use the `-derivedDataPath` printed in the underlying Xcode build log linked by
 `bin/ios-build`. XcodeBuildMCP uses its own DerivedData directory, which can differ
 from Xcode's default. The sync command reads each target's compiler file list,
-checks that extraction output exists, and invokes Apple's `xcstringstool sync`. Always
+checks that extraction output exists, and invokes Apple's `xcstringstool sync`.
+It also reads the App Intents extraction (`ExtractedAppShortcutsMetadata.stringsdata`),
+which holds the Siri phrases and the parameter summaries the compiler does not extract. Always
 build after source changes before syncing; Xcode preserves timestamps for unchanged
 extraction output, so timestamps cannot reliably prove freshness. Compiler
 output is important: lightweight source parsing cannot reliably infer interpolation

@@ -19,7 +19,10 @@ def main():
         "Hauptgang": ios / "Hauptgang/Resources/Localizable.xcstrings",
         "ImportRecipeExtension": ios / "ImportRecipeExtension/Localizable.xcstrings",
         "CookingTimersWidget": ios / "CookingTimersWidget/Localizable.xcstrings",
+        "MainCourseWidgets": ios / "MainCourseWidgets/Localizable.xcstrings",
     }
+    # Siri phrases live in their own catalog, filled from the App Intents extraction.
+    app_shortcuts = {"Hauptgang": ios / "Hauptgang/Resources/AppShortcuts.xcstrings"}
 
     # Resolve every target before writing any catalog. Use the compiler's file
     # list so output left behind by deleted source files cannot reintroduce keys.
@@ -37,7 +40,14 @@ def main():
         for source, data in zip(sources, stringsdata):
             if not source.is_file() or not data.is_file():
                 parser.error(f"Missing source or extraction output for {source}. Rebuild first.")
-        jobs.append((catalog, stringsdata))
+        # App Intents strings the compiler doesn't extract, such as parameter summaries and
+        # App Shortcut phrases, come from the build's App Intents metadata step.
+        intents = file_list.parent / "ExtractedAppShortcutsMetadata.stringsdata"
+        if not intents.is_file():
+            parser.error(f"Missing App Intents extraction output for {target}. Rebuild first.")
+        jobs.append((catalog, [*stringsdata, intents]))
+        if target in app_shortcuts:
+            jobs.append((app_shortcuts[target], [intents]))
 
     for catalog, stringsdata in jobs:
         subprocess.run(["xcrun", "xcstringstool", "sync", str(catalog),
