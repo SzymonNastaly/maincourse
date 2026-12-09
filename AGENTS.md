@@ -25,8 +25,8 @@ hand-rolled solutions.
 
 ## Git workflow
 
-Work and commit directly on `main`. Don't create feature branches or PRs unless
-asked; this is a solo project and branches are just overhead.
+Work on feature branches and open a pull request to merge into `main`. Don't
+commit directly to `main` unless explicitly asked.
 
 ## Essential Commands
 
@@ -56,11 +56,7 @@ command's exit status, so a failed suite looks like it passed. If you do pipe,
 `set -o pipefail` first. `bin/ci` also ends with a red "Continuous Integration
 failed" line, so grep for it rather than trusting the last few lines.
 
-`bin/ci` sets `CI=true`, which turns the recipe-corpus snapshot tests into a
-single skip, so it reports ~200 fewer tests than a bare `bin/rails test`. That
-gap is expected, not a regression.
-
-**Recipe Import Corpus:** A regression test suite for recipe extractors using cached HTML snapshots. See `docs/recipe-import-corpus.md` for usage and `recipe_corpus:*` rake tasks.
+**Recipe Import Corpus:** Opt-in regression harness for recipe extractors using cached HTML snapshots (`bin/rails recipe_corpus:evaluate`). See `docs/recipe-import-corpus.md` for usage and `recipe_corpus:*` rake tasks.
 
 ## On the dev box
 
