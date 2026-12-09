@@ -8,7 +8,7 @@
 # For a containerized dev environment, see Dev Containers: https://guides.rubyonrails.org/getting_started_with_devcontainer.html
 
 # Make sure RUBY_VERSION matches the Ruby version in .ruby-version
-ARG RUBY_VERSION=3.4.12
+ARG RUBY_VERSION=3.4.13
 FROM docker.io/library/ruby:$RUBY_VERSION-slim AS base
 
 # Rails app lives here
@@ -18,8 +18,8 @@ WORKDIR /rails
 RUN apt-get update -qq && \
     apt-get install --no-install-recommends -y curl libjemalloc2 libvips sqlite3 && \
     ln -s /usr/lib/$(uname -m)-linux-gnu/libjemalloc.so.2 /usr/local/lib/libjemalloc.so && \
-    curl -fsSL -o /tmp/litestream.deb https://github.com/benbjohnson/litestream/releases/download/v0.5.16/litestream-0.5.16-linux-x86_64.deb && \
-    echo "90cbfeaebda8ea4fed433696ed789e49675b2b4428511173d6d50a84998201fe  /tmp/litestream.deb" | sha256sum -c - && \
+    curl -fsSL -o /tmp/litestream.deb https://github.com/benbjohnson/litestream/releases/download/v0.5.20/litestream-0.5.20-linux-x86_64.deb && \
+    echo "4dddb8aac23bffde79f3190e800c1a216822a263fd0c712df24cc5ca40c46547  /tmp/litestream.deb" | sha256sum -c - && \
     dpkg -i /tmp/litestream.deb && \
     rm /tmp/litestream.deb && \
     rm -rf /var/lib/apt/lists /var/cache/apt/archives
