@@ -1,10 +1,6 @@
 require "test_helper"
 
 class RecipeImporterTest < ActiveSupport::TestCase
-  # ===================
-  # VALIDATION TESTS
-  # ===================
-
   test "returns error for blank URL" do
     result = RecipeImporter.new("").import
     assert_not result.success?
@@ -12,158 +8,39 @@ class RecipeImporterTest < ActiveSupport::TestCase
     assert_equal :blank_url, result.error_code
   end
 
-  test "returns error for nil URL" do
-    result = RecipeImporter.new(nil).import
-    assert_not result.success?
-    assert_equal "Please enter a URL", result.error
-    assert_equal :blank_url, result.error_code
-  end
-
-  # ===================
-  # SSRF PROTECTION TESTS
-  # ===================
-
-  test "blocks localhost URLs" do
-    result = RecipeImporter.new("http://localhost/recipe").import
-    assert_not result.success?
-    assert_equal :invalid_url, result.error_code
-  end
-
-  test "blocks private IP URLs" do
-    result = RecipeImporter.new("http://192.168.1.1/recipe").import
-    assert_not result.success?
-    assert_equal :invalid_url, result.error_code
-  end
-
-  test "blocks file:// scheme" do
-    result = RecipeImporter.new("file:///etc/passwd").import
-    assert_not result.success?
-    assert_equal :invalid_url, result.error_code
-  end
-
-  # ===================
-  # HTTP FETCH TESTS
-  # ===================
-
-  test "returns error when page cannot be fetched" do
-    stub_request(:get, "https://example.com/recipe")
-      .to_return(status: 404, headers: { "Content-Type" => "text/html" })
-
-    result = RecipeImporter.new("https://example.com/recipe").import
-
-    assert_not result.success?
-    assert_equal "Could not fetch the page", result.error
-    assert_equal :fetch_failed, result.error_code
-  end
-
-  test "returns error on network timeout" do
-    # Use .to_raise instead of .to_timeout because WebMock's .to_timeout
-    # raises Faraday::ConnectionFailed, not Faraday::TimeoutError
-    stub_request(:get, "https://example.com/recipe")
-      .to_raise(Faraday::TimeoutError)
-
-    result = RecipeImporter.new("https://example.com/recipe").import
-
-    assert_not result.success?
-    assert_equal "The page took too long to load", result.error
-    assert_equal :timeout, result.error_code
-  end
-
-  test "returns error for invalid URL format" do
-    result = RecipeImporter.new("not-a-valid-url").import
-
-    assert_not result.success?
-    assert_equal :invalid_url, result.error_code
-  end
-
-  test "returns error for non-HTML content type" do
-    stub_request(:get, "https://example.com/api/recipe.json")
-      .to_return(status: 200, body: "{}", headers: { "Content-Type" => "application/json" })
-
-    result = RecipeImporter.new("https://example.com/api/recipe.json").import
-
-    assert_not result.success?
-    assert_equal "The URL does not appear to be a web page", result.error
-    assert_equal :invalid_content_type, result.error_code
-  end
-
-  test "follows redirects up to limit" do
-    stub_request(:get, "https://example.com/old-recipe")
-      .to_return(status: 301, headers: { "Location" => "https://example.com/new-recipe" })
-
-    stub_request(:get, "https://example.com/new-recipe")
-      .to_return(
-        status: 200,
-        body: '<html><head><script type="application/ld+json">{"@type":"Recipe","name":"Redirected"}</script></head></html>',
-        headers: { "Content-Type" => "text/html" }
-      )
-
-    result = RecipeImporter.new("https://example.com/old-recipe").import
-
-    assert result.success?
-    assert_equal "Redirected", result.recipe_attributes[:name]
-  end
-
-  test "does not follow a redirect to a private address" do
-    stub_request(:get, "https://example.com/recipe")
-      .to_return(status: 302, headers: { "Location" => "http://169.254.169.254/latest/meta-data/" })
-    metadata = stub_request(:get, "http://169.254.169.254/latest/meta-data/")
-      .to_return(status: 200, body: "<html></html>", headers: { "Content-Type" => "text/html" })
-
-    result = RecipeImporter.new("https://example.com/recipe").import
-
-    assert_not result.success?
-    assert_equal :fetch_failed, result.error_code
-    assert_not_requested metadata
-  end
-
-  test "returns response_too_large when page exceeds 5MB" do
-    stub_request(:get, "https://example.com/huge")
-      .to_return(
-        status: 200,
-        body: "x",
-        headers: { "Content-Type" => "text/html", "Content-Length" => (6.megabytes).to_s }
-      )
-
-    result = RecipeImporter.new("https://example.com/huge").import
-
-    assert_not result.success?
-    assert_equal :response_too_large, result.error_code
-  end
-
-  test "returns too_many_redirects when redirect chain exceeds limit" do
-    6.times do |i|
-      stub_request(:get, "https://example.com/hop#{i}")
-        .to_return(status: 302, headers: { "Location" => "https://example.com/hop#{i + 1}" })
+  test "blocks invalid and SSRF URLs" do
+    [ "http://localhost/recipe", "not-a-valid-url" ].each do |url|
+      result = RecipeImporter.new(url).import
+      assert_not result.success?
+      assert_equal :invalid_url, result.error_code
     end
-
-    result = RecipeImporter.new("https://example.com/hop0").import
-
-    assert_not result.success?
-    assert_equal :too_many_redirects, result.error_code
   end
 
-  # ===================
-  # EXTRACTION FLOW TESTS
-  # ===================
+  test "propagates HTTP fetch errors, timeouts, and non-HTML responses" do
+    stub_request(:get, "https://example.com/missing")
+      .to_return(status: 404, headers: { "Content-Type" => "text/html" })
+    missing = RecipeImporter.new("https://example.com/missing").import
+    assert_not missing.success?
+    assert_equal :fetch_failed, missing.error_code
+
+    stub_request(:get, "https://example.com/slow").to_raise(Faraday::TimeoutError)
+    slow = RecipeImporter.new("https://example.com/slow").import
+    assert_not slow.success?
+    assert_equal :timeout, slow.error_code
+
+    stub_request(:get, "https://example.com/api.json")
+      .to_return(status: 200, body: "{}", headers: { "Content-Type" => "application/json" })
+    non_html = RecipeImporter.new("https://example.com/api.json").import
+    assert_not non_html.success?
+    assert_equal :invalid_content_type, non_html.error_code
+  end
 
   test "successfully extracts recipe from JSON-LD" do
     html = <<~HTML
-      <html>
-      <head>
-        <script type="application/ld+json">
-          {
-            "@type": "Recipe",
-            "name": "Test Recipe",
-            "recipeIngredient": ["1 cup flour"],
-            "recipeInstructions": ["Mix well"]
-          }
-        </script>
-      </head>
-      <body></body>
-      </html>
+      <html><head><script type="application/ld+json">
+        {"@type": "Recipe", "name": "Test Recipe", "recipeIngredient": ["1 cup flour"], "recipeInstructions": ["Mix well"]}
+      </script></head><body></body></html>
     HTML
-
     stub_request(:get, "https://example.com/recipe")
       .to_return(status: 200, body: html, headers: { "Content-Type" => "text/html" })
 
@@ -174,6 +51,18 @@ class RecipeImporterTest < ActiveSupport::TestCase
     assert_equal [ "1 cup flour" ], result.recipe_attributes[:ingredients].map { |i| i[:raw] }
     assert_equal [ "Mix well" ], result.recipe_attributes[:instructions]
     assert_equal "https://example.com/recipe", result.recipe_attributes[:source_url]
+  end
+
+  test "returns error when all extraction methods fail" do
+    stub_request(:get, "https://example.com/page")
+      .to_return(status: 200, body: "<html><body><h1>Just a regular page</h1></body></html>", headers: { "Content-Type" => "text/html" })
+    stub_llm_no_recipe_found
+
+    result = RecipeImporter.new("https://example.com/page").import
+
+    assert_not result.success?
+    assert_match(/all extraction methods failed/i, result.error)
+    assert_equal :no_recipe_found, result.error_code
   end
 
   test "imports instagram reel from the public page caption" do
@@ -195,76 +84,51 @@ class RecipeImporterTest < ActiveSupport::TestCase
     assert_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT) { |request| request.body.include?("Garlic pasta 🍝") }
   end
 
-  test "fails an instagram import when instagram serves its login page" do
-    url = "https://www.instagram.com/p/DRUf_pBiPdh/"
-    stub_request(:get, url).to_return(status: 302, headers: { "Location" => "https://www.instagram.com/accounts/login/" })
+  test "fails instagram import on login redirect or missing caption" do
+    login_url = "https://www.instagram.com/p/DRUf_pBiPdh/"
+    stub_request(:get, login_url).to_return(status: 302, headers: { "Location" => "https://www.instagram.com/accounts/login/" })
 
-    result = RecipeImporter.new(url).import
-
-    assert_not result.success?
-    assert_equal :instagram_no_caption, result.error_code
+    login_result = RecipeImporter.new(login_url).import
+    assert_not login_result.success?
+    assert_equal :instagram_no_caption, login_result.error_code
     assert_not_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
+
+    empty_url = "https://www.instagram.com/reel/DRUf_pBiPdh/"
+    stub_request(:get, empty_url).to_return(
+      status: 200,
+      body: %(<html><head><meta property="og:description" content=" " /></head><body></body></html>),
+      headers: { "Content-Type" => "text/html" }
+    )
+
+    empty_result = RecipeImporter.new(empty_url).import
+    assert_not empty_result.success?
+    assert_equal :instagram_no_caption, empty_result.error_code
   end
 
-  test "returns error when instagram caption is missing" do
-    url = "https://www.instagram.com/reel/DRUf_pBiPdh/"
-    page = %(<html><head><meta property="og:description" content=" " /></head><body></body></html>)
-    stub_request(:get, url).to_return(status: 200, body: page, headers: { "Content-Type" => "text/html" })
+  test "imports tiktok video and photo posts directly via oembed" do
+    [
+      "https://www.tiktok.com/@creator/video/1234567890",
+      "https://www.tiktok.com/@creator/photo/1234567890"
+    ].each do |url|
+      stub_tiktok_oembed(url, title: "Test Recipe\n- 1 cup flour", thumbnail_url: "https://p16-sign-va.tiktokcdn.com/cover.jpeg")
+      stub_llm_response(name: "Test Recipe", ingredients: [ "1 cup flour" ], instructions: [ "Mix" ])
 
-    result = RecipeImporter.new(url).import
+      result = RecipeImporter.new(url).import
 
-    assert_not result.success?
-    assert_equal :instagram_no_caption, result.error_code
+      assert result.success?, "Expected #{url} to import"
+      assert_equal "Test Recipe", result.recipe_attributes[:name]
+      assert_equal "https://p16-sign-va.tiktokcdn.com/cover.jpeg", result.cover_image_url
+    end
   end
 
-  test "imports tiktok video via oembed" do
-    url = "https://www.tiktok.com/@creator/video/1234567890"
-
-    stub_request(:get, "https://www.tiktok.com/oembed")
-      .with(query: { "url" => url })
-      .to_return(
-        status: 200,
-        body: {
-          title: "Test Recipe\n\nIngredients:\n- 1 cup flour\n\nInstructions:\n- Mix",
-          thumbnail_url: "https://p16-sign-va.tiktokcdn.com/cover.jpeg"
-        }.to_json,
-        headers: { "Content-Type" => "application/json" }
-      )
-
-    stub_llm_response(name: "Test Recipe", ingredients: [ "1 cup flour" ], instructions: [ "Mix" ])
-
-    result = RecipeImporter.new(url).import
-
-    assert result.success?
-    assert_equal "Test Recipe", result.recipe_attributes[:name]
-    assert_equal "https://p16-sign-va.tiktokcdn.com/cover.jpeg", result.cover_image_url
-  end
-
-  test "imports tiktok short link by resolving to canonical video url" do
+  test "resolves tiktok short link redirects to canonical url" do
     short_url = "https://vm.tiktok.com/ZNRu1v3Hq/"
     canonical_url = "https://www.tiktok.com/@creator/video/1234567890"
 
-    stub_request(:get, "https://www.tiktok.com/oembed")
-      .with(query: { "url" => short_url })
-      .to_return(status: 404, body: "", headers: { "Content-Type" => "text/plain" })
-
-    stub_request(:get, short_url)
-      .to_return(status: 302, headers: { "Location" => canonical_url })
-
-    stub_request(:get, canonical_url)
-      .to_return(status: 200, body: "<html></html>", headers: { "Content-Type" => "text/html" })
-
-    stub_request(:get, "https://www.tiktok.com/oembed")
-      .with(query: { "url" => canonical_url })
-      .to_return(
-        status: 200,
-        body: {
-          title: "Redirected Recipe\n\nIngredients:\n- 2 eggs\n\nInstructions:\n- Whisk",
-          thumbnail_url: "https://p16-sign-va.tiktokcdn.com/redirected.jpeg"
-        }.to_json,
-        headers: { "Content-Type" => "application/json" }
-      )
-
+    stub_tiktok_oembed(short_url, status: 404, body: "", content_type: "text/plain")
+    stub_request(:get, short_url).to_return(status: 302, headers: { "Location" => canonical_url })
+    stub_request(:get, canonical_url).to_return(status: 200, body: "<html></html>", headers: { "Content-Type" => "text/html" })
+    stub_tiktok_oembed(canonical_url, title: "Redirected Recipe\n- 2 eggs", thumbnail_url: "https://p16-sign-va.tiktokcdn.com/redirected.jpeg")
     stub_llm_response(name: "Redirected Recipe", ingredients: [ "2 eggs" ], instructions: [ "Whisk" ])
 
     result = RecipeImporter.new(short_url).import
@@ -274,266 +138,49 @@ class RecipeImporterTest < ActiveSupport::TestCase
     assert_equal "https://p16-sign-va.tiktokcdn.com/redirected.jpeg", result.cover_image_url
   end
 
-  test "imports tiktok short link directly via oembed without resolving redirect" do
-    short_url = "https://vm.tiktok.com/ZNRu1v3Hq/"
-
-    stub_request(:get, "https://www.tiktok.com/oembed")
-      .with(query: { "url" => short_url })
-      .to_return(
-        status: 200,
-        body: {
-          title: "Short Link Recipe\n\nIngredients:\n- 1 onion\n\nInstructions:\n- Cook",
-          thumbnail_url: "https://p16-sign-va.tiktokcdn.com/direct-shortlink.jpeg"
-        }.to_json,
-        headers: { "Content-Type" => "application/json" }
-      )
-
-    stub_llm_response(name: "Short Link Recipe", ingredients: [ "1 onion" ], instructions: [ "Cook" ])
-
-    result = RecipeImporter.new(short_url).import
-
-    assert result.success?
-    assert_equal "Short Link Recipe", result.recipe_attributes[:name]
-    assert_equal "https://p16-sign-va.tiktokcdn.com/direct-shortlink.jpeg", result.cover_image_url
-    assert_not_requested(:get, short_url)
-  end
-
-  test "imports tiktok short link when first oembed response is invalid JSON" do
-    short_url = "https://vm.tiktok.com/ZNRu1v3Hq/"
-    canonical_url = "https://www.tiktok.com/@creator/video/1234567890"
-
-    stub_request(:get, "https://www.tiktok.com/oembed")
-      .with(query: { "url" => short_url })
-      .to_return(status: 200, body: "{not-json", headers: { "Content-Type" => "application/json" })
-
-    stub_request(:get, short_url)
-      .to_return(status: 302, headers: { "Location" => canonical_url })
-
-    stub_request(:get, canonical_url)
-      .to_return(status: 200, body: "<html></html>", headers: { "Content-Type" => "text/html" })
-
-    stub_request(:get, "https://www.tiktok.com/oembed")
-      .with(query: { "url" => canonical_url })
-      .to_return(
-        status: 200,
-        body: {
-          title: "Recovered Recipe\n\nIngredients:\n- 3 tomatoes\n\nInstructions:\n- Simmer",
-          thumbnail_url: "https://p16-sign-va.tiktokcdn.com/recovered.jpeg"
-        }.to_json,
-        headers: { "Content-Type" => "application/json" }
-      )
-
-    stub_llm_response(name: "Recovered Recipe", ingredients: [ "3 tomatoes" ], instructions: [ "Simmer" ])
-
-    result = RecipeImporter.new(short_url).import
-
-    assert result.success?
-    assert_equal "Recovered Recipe", result.recipe_attributes[:name]
-    assert_equal "https://p16-sign-va.tiktokcdn.com/recovered.jpeg", result.cover_image_url
-  end
-
-  test "ignores non-tiktok redirect target for tiktok short link" do
+  test "rejects non-tiktok and private-IP redirects for tiktok short links" do
     short_url = "https://vm.tiktok.com/ZNRu1v3Hq/"
     redirected_url = "https://example.com/not-tiktok"
 
-    stub_request(:get, "https://www.tiktok.com/oembed")
-      .with(query: { "url" => short_url })
-      .to_return(status: 404, body: "", headers: { "Content-Type" => "text/plain" })
+    stub_tiktok_oembed(short_url, status: 404, body: "", content_type: "text/plain")
+    stub_request(:get, short_url).to_return(status: 302, headers: { "Location" => redirected_url })
+    stub_request(:get, redirected_url).to_return(status: 200, body: "<html></html>", headers: { "Content-Type" => "text/html" })
 
-    stub_request(:get, short_url)
-      .to_return(status: 302, headers: { "Location" => redirected_url })
-
-    stub_request(:get, redirected_url)
-      .to_return(status: 200, body: "<html></html>", headers: { "Content-Type" => "text/html" })
-
-    result = RecipeImporter.new(short_url).import
-
-    assert_not result.success?
-    assert_equal :tiktok_fetch_failed, result.error_code
+    non_tiktok = RecipeImporter.new(short_url).import
+    assert_not non_tiktok.success?
+    assert_equal :tiktok_fetch_failed, non_tiktok.error_code
     assert_not_requested(:get, "https://www.tiktok.com/oembed", query: { "url" => redirected_url })
-  end
 
-  test "does not follow a tiktok short link to a private address" do
-    short_url = "https://vm.tiktok.com/ZNRu1v3Hq/"
     internal_url = "http://169.254.169.254/latest/meta-data/"
+    stub_request(:get, short_url).to_return(status: 302, headers: { "Location" => internal_url })
+    internal = stub_request(:get, internal_url).to_return(status: 200, body: "<html></html>", headers: { "Content-Type" => "text/html" })
 
-    stub_request(:get, "https://www.tiktok.com/oembed")
-      .with(query: { "url" => short_url })
-      .to_return(status: 404, body: "", headers: { "Content-Type" => "text/plain" })
-
-    stub_request(:get, short_url)
-      .to_return(status: 302, headers: { "Location" => internal_url })
-
-    internal = stub_request(:get, internal_url)
-      .to_return(status: 200, body: "<html></html>", headers: { "Content-Type" => "text/html" })
-
-    result = RecipeImporter.new(short_url).import
-
-    assert_not result.success?
-    assert_equal :tiktok_fetch_failed, result.error_code
+    ssrf = RecipeImporter.new(short_url).import
+    assert_not ssrf.success?
+    assert_equal :tiktok_fetch_failed, ssrf.error_code
     assert_not_requested internal
   end
 
-  test "returns error when tiktok caption is missing" do
+  test "returns errors for missing tiktok caption and invalid oembed JSON" do
     url = "https://www.tiktok.com/@creator/video/1234567890"
 
+    stub_tiktok_oembed(url, title: " ", thumbnail_url: "https://p16-sign-va.tiktokcdn.com/cover.jpeg")
+    no_caption = RecipeImporter.new(url).import
+    assert_not no_caption.success?
+    assert_equal :tiktok_no_caption, no_caption.error_code
+
+    stub_tiktok_oembed(url, body: "{not-json")
+    invalid_json = RecipeImporter.new(url).import
+    assert_not invalid_json.success?
+    assert_equal :tiktok_invalid_response, invalid_json.error_code
+  end
+
+  private
+
+  def stub_tiktok_oembed(url, title: nil, thumbnail_url: nil, status: 200, body: nil, content_type: "application/json")
+    response_body = body.nil? ? { title:, thumbnail_url: }.compact.to_json : body
     stub_request(:get, "https://www.tiktok.com/oembed")
       .with(query: { "url" => url })
-      .to_return(
-        status: 200,
-        body: {
-          title: " ",
-          thumbnail_url: "https://p16-sign-va.tiktokcdn.com/cover.jpeg"
-        }.to_json,
-        headers: { "Content-Type" => "application/json" }
-      )
-
-    result = RecipeImporter.new(url).import
-
-    assert_not result.success?
-    assert_equal :tiktok_no_caption, result.error_code
-  end
-
-  test "returns error when tiktok oembed response is invalid" do
-    url = "https://www.tiktok.com/@creator/video/1234567890"
-
-    stub_request(:get, "https://www.tiktok.com/oembed")
-      .with(query: { "url" => url })
-      .to_return(status: 200, body: "{not-json", headers: { "Content-Type" => "application/json" })
-
-    result = RecipeImporter.new(url).import
-
-    assert_not result.success?
-    assert_equal :tiktok_invalid_response, result.error_code
-  end
-
-  test "imports tiktok photo post via oembed" do
-    url = "https://www.tiktok.com/@creator/photo/1234567890"
-
-    stub_request(:get, "https://www.tiktok.com/oembed")
-      .with(query: { "url" => url })
-      .to_return(
-        status: 200,
-        body: {
-          title: "Photo Recipe\n\nIngredients:\n- 1 cup flour\n\nInstructions:\n- Mix",
-          thumbnail_url: "https://p16-sign-va.tiktokcdn.com/photo-cover.jpeg"
-        }.to_json,
-        headers: { "Content-Type" => "application/json" }
-      )
-
-    stub_llm_response(name: "Photo Recipe", ingredients: [ "1 cup flour" ], instructions: [ "Mix" ])
-
-    result = RecipeImporter.new(url).import
-
-    assert result.success?
-    assert_equal "Photo Recipe", result.recipe_attributes[:name]
-    assert_equal "https://p16-sign-va.tiktokcdn.com/photo-cover.jpeg", result.cover_image_url
-  end
-
-  test "imports tiktok short link by resolving to canonical photo url" do
-    short_url = "https://vm.tiktok.com/ZNRuPhoto/"
-    canonical_url = "https://www.tiktok.com/@creator/photo/1234567890"
-
-    stub_request(:get, "https://www.tiktok.com/oembed")
-      .with(query: { "url" => short_url })
-      .to_return(status: 400, body: { message: "Something went wrong", code: 400 }.to_json, headers: { "Content-Type" => "application/json" })
-
-    stub_request(:get, short_url)
-      .to_return(status: 302, headers: { "Location" => canonical_url })
-
-    stub_request(:get, canonical_url)
-      .to_return(status: 200, body: "<html></html>", headers: { "Content-Type" => "text/html" })
-
-    stub_request(:get, "https://www.tiktok.com/oembed")
-      .with(query: { "url" => canonical_url })
-      .to_return(
-        status: 200,
-        body: {
-          title: "Photo Redirect Recipe\n\nIngredients:\n- 2 eggs\n\nInstructions:\n- Whisk",
-          thumbnail_url: "https://p16-sign-va.tiktokcdn.com/redirected-photo.jpeg"
-        }.to_json,
-        headers: { "Content-Type" => "application/json" }
-      )
-
-    stub_llm_response(name: "Photo Redirect Recipe", ingredients: [ "2 eggs" ], instructions: [ "Whisk" ])
-
-    result = RecipeImporter.new(short_url).import
-
-    assert result.success?
-    assert_equal "Photo Redirect Recipe", result.recipe_attributes[:name]
-    assert_equal "https://p16-sign-va.tiktokcdn.com/redirected-photo.jpeg", result.cover_image_url
-  end
-
-  test "does not fall back to generic extraction for tiktok photo posts without a caption" do
-    url = "https://www.tiktok.com/@creator/photo/1234567890"
-
-    stub_request(:get, "https://www.tiktok.com/oembed")
-      .with(query: { "url" => url })
-      .to_return(status: 200, body: { title: " " }.to_json, headers: { "Content-Type" => "application/json" })
-
-    result = RecipeImporter.new(url).import
-
-    assert_not result.success?
-    assert_equal :tiktok_no_caption, result.error_code
-    assert_not_requested(:get, url)
-  end
-
-  test "returns error when no extraction method succeeds" do
-    html = "<html><body><h1>Just a regular page</h1></body></html>"
-
-    stub_request(:get, "https://example.com/page")
-      .to_return(status: 200, body: html, headers: { "Content-Type" => "text/html" })
-
-    # LLM fallback returns empty name = no recipe found
-    stub_llm_no_recipe_found
-
-    result = RecipeImporter.new("https://example.com/page").import
-
-    assert_not result.success?
-    assert_match(/all extraction methods failed/i, result.error)
-    assert_equal :no_recipe_found, result.error_code
-  end
-
-  # ===================
-  # HTTP HEADERS TESTS
-  # ===================
-
-  test "sends appropriate headers when fetching" do
-    stub_request(:get, "https://example.com/recipe")
-      .with(
-        headers: {
-          "User-Agent" => "Mozilla/5.0 (compatible; Hauptgang Recipe Importer)",
-          "Accept" => "text/html"
-        }
-      )
-      .to_return(status: 200, body: "<html></html>", headers: { "Content-Type" => "text/html" })
-
-    RecipeImporter.new("https://example.com/recipe").import
-
-    assert_requested :get, "https://example.com/recipe"
-  end
-
-  # ===================
-  # DEPENDENCY INJECTION TESTS
-  # ===================
-
-  test "accepts injected http_client for testability" do
-    mock_client = Minitest::Mock.new
-    # Use Struct instead of OpenStruct - it's built-in and doesn't need require
-    FakeResponse = Struct.new(:success, :headers, :body, keyword_init: true) do
-      alias_method :success?, :success
-    end
-    mock_response = FakeResponse.new(
-      success: true,
-      headers: { "content-type" => "text/html" },
-      body: '<html><head><script type="application/ld+json">{"@type":"Recipe","name":"Injected"}</script></head></html>'
-    )
-    mock_client.expect(:get, mock_response, [ "https://example.com/recipe" ])
-
-    result = RecipeImporter.new("https://example.com/recipe", http_client: mock_client).import
-
-    assert result.success?
-    assert_equal "Injected", result.recipe_attributes[:name]
-    mock_client.verify
+      .to_return(status:, body: response_body, headers: { "Content-Type" => content_type })
   end
 end

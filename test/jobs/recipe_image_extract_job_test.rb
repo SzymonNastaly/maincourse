@@ -12,7 +12,7 @@ class RecipeImageExtractJobTest < ActiveSupport::TestCase
     )
   end
 
-  test "updates recipe with extracted data on success" do
+  test "updates recipe with extracted data and purges import_image on success" do
     stub_llm_response(
       name: "Image Recipe",
       ingredients: [ "1 cup flour" ],
@@ -23,7 +23,9 @@ class RecipeImageExtractJobTest < ActiveSupport::TestCase
       notes: "From photo"
     )
 
-    RecipeImageExtractJob.perform_now(@user.id, @recipe.id)
+    assert_enqueued_with(job: ActiveStorage::PurgeJob) do
+      RecipeImageExtractJob.perform_now(@user.id, @recipe.id)
+    end
 
     @recipe.reload
     assert_equal :completed, @recipe.import_status.to_sym
@@ -36,10 +38,12 @@ class RecipeImageExtractJobTest < ActiveSupport::TestCase
     assert_equal "From photo", @recipe.notes
   end
 
-  test "marks a photo with no recipe text as not a recipe" do
+  test "marks a photo with no recipe text as not a recipe and purges import_image" do
     stub_llm_no_recipe_found
 
-    RecipeImageExtractJob.perform_now(@user.id, @recipe.id)
+    assert_enqueued_with(job: ActiveStorage::PurgeJob) do
+      RecipeImageExtractJob.perform_now(@user.id, @recipe.id)
+    end
 
     @recipe.reload
     assert_equal :failed, @recipe.import_status.to_sym
@@ -47,79 +51,18 @@ class RecipeImageExtractJobTest < ActiveSupport::TestCase
     assert_equal "no_recipe_in_photo", @recipe.import_error_code
   end
 
-  test "marks recipe as failed when LLM times out" do
+  test "marks recipe as failed and purges import_image when LLM times out" do
     stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
       .to_raise(Faraday::TimeoutError.new("execution expired"))
 
-    RecipeImageExtractJob.perform_now(@user.id, @recipe.id)
+    assert_enqueued_with(job: ActiveStorage::PurgeJob) do
+      RecipeImageExtractJob.perform_now(@user.id, @recipe.id)
+    end
 
     @recipe.reload
     assert_equal :failed, @recipe.import_status.to_sym
     assert_equal "Import failed.", @recipe.error_message
     assert_equal "import_failed", @recipe.import_error_code
-  end
-
-  test "marks recipe as failed when import image is missing" do
-    @recipe.import_image.purge
-
-    RecipeImageExtractJob.perform_now(@user.id, @recipe.id)
-
-    @recipe.reload
-    assert_equal :failed, @recipe.import_status.to_sym
-    assert_equal "Import failed.", @recipe.error_message
-  end
-
-  test "does nothing when recipe no longer exists" do
-    deleted_id = @recipe.id
-    @recipe.meal_plan_entries.destroy_all
-    @recipe.destroy!
-
-    assert_nothing_raised do
-      RecipeImageExtractJob.perform_now(@user.id, deleted_id)
-    end
-  end
-
-  test "does nothing when user no longer exists" do
-    deleted_user_id = @user.id
-    @user.destroy
-
-    assert_nothing_raised do
-      RecipeImageExtractJob.perform_now(deleted_user_id, @recipe.id)
-    end
-  end
-
-  test "does nothing when recipe is already completed" do
-    @recipe.update!(import_status: :completed, name: "Already Done")
-
-    RecipeImageExtractJob.perform_now(@user.id, @recipe.id)
-
-    @recipe.reload
-    assert_equal "Already Done", @recipe.name
-  end
-
-  test "purges import_image after successful extraction" do
-    stub_llm_response(name: "Image Recipe", ingredients: [ "1 cup flour" ], instructions: [ "Mix" ])
-
-    assert_enqueued_with(job: ActiveStorage::PurgeJob) do
-      RecipeImageExtractJob.perform_now(@user.id, @recipe.id)
-    end
-  end
-
-  test "purges import_image after terminal not_a_recipe failure" do
-    stub_llm_no_recipe_found
-
-    assert_enqueued_with(job: ActiveStorage::PurgeJob) do
-      RecipeImageExtractJob.perform_now(@user.id, @recipe.id)
-    end
-  end
-
-  test "purges import_image after terminal extraction failure" do
-    stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
-      .to_raise(Faraday::TimeoutError.new("execution expired"))
-
-    assert_enqueued_with(job: ActiveStorage::PurgeJob) do
-      RecipeImageExtractJob.perform_now(@user.id, @recipe.id)
-    end
   end
 
   test "does not purge import_image when an unhandled exception is raised for retry" do

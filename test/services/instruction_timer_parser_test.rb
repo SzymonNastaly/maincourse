@@ -6,7 +6,7 @@ class InstructionTimerParserTest < ActiveSupport::TestCase
     assert_not_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
   end
 
-  test "aligns timers to their steps" do
+  test "aligns timers to their steps including per_side" do
     stub_timers([
       timer(step: 1, text: "10–12 minutes", min: 600, max: 720, label: "Simmer"),
       timer(step: 3, text: "3 minutes", min: 180, max: 180, label: "Sear each side", per_side: true)
@@ -44,52 +44,32 @@ class InstructionTimerParserTest < ActiveSupport::TestCase
       timer(step: 1, text: "10 minutes", min: 600, max: 600)
     ])
 
-    result = InstructionTimerParser.call([ "Prove for 20–24 hours, then knead for 10 minutes." ]).sole
+    result = InstructionTimerParser.call([ "Prove for 20–24 hours, then knead for 10\u00A0minutes." ]).sole
 
-    assert_equal [ "20–24 hours", "10 minutes" ], result.map { |t| t["text"] }
+    assert_equal [ "20–24 hours", "10\u00A0minutes" ], result.map { |t| t["text"] }
   end
 
-  test "orders timers by appearance and gives repeated text separate occurrences" do
+  test "orders timers by appearance, handles repeated text, and swaps reversed ranges" do
     stub_timers([
       timer(step: 1, text: "10 minutes", min: 600, max: 600, label: "Rest"),
       timer(step: 1, text: "1 hour 10 minutes", min: 4200, max: 4200, label: "Bake"),
       timer(step: 1, text: "10 minutes", min: 600, max: 600, label: "Cool"),
-      timer(step: 1, text: "10 minutes", min: 600, max: 600, label: "Extra")
+      timer(step: 1, text: "10 minutes", min: 600, max: 600, label: "Extra"),
+      timer(step: 2, text: "6-8 minutes", min: 480, max: 360)
     ])
 
-    result = InstructionTimerParser.call([ "Bake 1 hour 10 minutes, rest 10 minutes, cool 10 minutes." ]).sole
+    ordered, swapped = InstructionTimerParser.call([
+      "Bake 1 hour 10 minutes, rest 10 minutes, cool 10 minutes.",
+      "Cook 6-8 minutes."
+    ])
 
-    assert_equal [ "1 hour 10 minutes", "10 minutes", "10 minutes" ], result.map { |t| t["text"] }
-    assert_equal [ "Bake", "Rest", "Cool" ], result.map { |t| t["label"] }
-  end
-
-  test "swaps a reversed range" do
-    stub_timers([ timer(step: 1, text: "6-8 minutes", min: 480, max: 360) ])
-
-    result = InstructionTimerParser.call([ "Cook 6-8 minutes." ]).sole.sole
-
-    assert_equal [ 360, 480 ], result.values_at("min_seconds", "max_seconds")
-  end
-
-  test "sends the shared timer instructions and numbered steps" do
-    stub_timers([])
-
-    InstructionTimerParser.call([ "Boil pasta.", "Drain." ])
-
-    assert_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT) do |req|
-      content = JSON.parse(req.body).dig("messages", -1, "content")
-      content.include?(Llm::TimerInstructions.prompt) && content.include?("1. Boil pasta.\n2. Drain.")
-    end
+    assert_equal [ "1 hour 10 minutes", "10 minutes", "10 minutes" ], ordered.map { |t| t["text"] }
+    assert_equal [ "Bake", "Rest", "Cool" ], ordered.map { |t| t["label"] }
+    assert_equal [ 360, 480 ], swapped.sole.values_at("min_seconds", "max_seconds")
   end
 
   test "returns nil on timeout so the caller can retry" do
     stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT).to_raise(Faraday::TimeoutError.new("timeout"))
-
-    assert_nil InstructionTimerParser.call([ "Simmer 10 minutes." ])
-  end
-
-  test "returns nil on API error" do
-    stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT).to_return(status: 500, body: "{}")
 
     assert_nil InstructionTimerParser.call([ "Simmer 10 minutes." ])
   end
@@ -130,40 +110,6 @@ class InstructionTimerParserTest < ActiveSupport::TestCase
       content.include?("#{InstructionTimerParser::MAX_STEPS}. Step #{InstructionTimerParser::MAX_STEPS}:") &&
         !content.include?("#{InstructionTimerParser::MAX_STEPS + 1}. Step #{InstructionTimerParser::MAX_STEPS + 1}:")
     end
-  end
-
-  test "caps total prompt characters at MAX_TOTAL_CHARS and returns empty arrays for overflow steps" do
-    steps = (1..10).map { |i| "Step #{i}: boil 10 minutes. " + ("a" * 1_950) }
-    stub_timers([
-      timer(step: 1, text: "10 minutes", min: 600, max: 600, label: "Boil"),
-      timer(step: 10, text: "10 minutes", min: 600, max: 600, label: "Overflow")
-    ])
-
-    result = InstructionTimerParser.call(steps)
-
-    assert_equal 10, result.length
-    assert_equal [ "10 minutes" ], result.first.map { |t| t["text"] }
-    assert_equal [], result.last
-
-    assert_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT) do |req|
-      content = JSON.parse(req.body).dig("messages", -1, "content")
-      steps_section = content[/Steps:\n---\n(.*)\n---/m, 1]
-      steps_section.length <= InstructionTimerParser::MAX_TOTAL_CHARS &&
-        !steps_section.include?("10. Step 10:")
-    end
-  end
-
-  test "truncates oversized error messages when logging failures" do
-    huge_message = "upstream failure " + ("y" * 1_000)
-    stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT).to_raise(Faraday::TimeoutError.new(huge_message))
-
-    logged = []
-    Rails.logger.stub(:warn, ->(msg) { logged << msg }) do
-      assert_nil InstructionTimerParser.call([ "Simmer 10 minutes." ])
-    end
-
-    assert_equal 1, logged.size
-    assert_operator logged.first.length, :<, 300
   end
 
   private

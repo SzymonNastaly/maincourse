@@ -108,10 +108,6 @@ group :development do
 end
 
 group :test do
-  # System testing [https://guides.rubyonrails.org/testing.html#system-testing]
-  gem "capybara"
-  gem "selenium-webdriver"
-
   # HTTP request stubbing for testing [https://github.com/bblimke/webmock]
   gem "webmock"
 

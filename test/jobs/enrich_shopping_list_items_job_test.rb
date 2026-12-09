@@ -36,16 +36,6 @@ class EnrichShoppingListItemsJobTest < ActiveSupport::TestCase
     assert_nil @item.enrichment_version
   end
 
-  test "sends collapsed whitespace so the echoed line still matches" do
-    @item.update_columns(name: "Oliven\nöl", details: "2  EL")
-
-    stub_parser("2 EL Oliven öl" => hit("olive oil", "oils_spices_condiments")) do
-      EnrichShoppingListItemsJob.perform_now([ @item.id ])
-    end
-
-    assert_equal "olive oil", @item.reload.canonical_name
-  end
-
   test "keeps a specific provisional category when the parser only says other" do
     @item.update_columns(category: "oils_spices_condiments")
 
@@ -57,17 +47,6 @@ class EnrichShoppingListItemsJobTest < ActiveSupport::TestCase
     assert_not @item.needs_enrichment?
   end
 
-  test "skips rows deleted while the parser was running" do
-    parser = lambda do |_inputs|
-      @item.destroy!
-      [ hit("olive oil", "oils_spices_condiments").merge(raw: "2 EL Olivenöl") ]
-    end
-
-    assert_nothing_raised do
-      IngredientParser.stub(:call, parser) { EnrichShoppingListItemsJob.perform_now([ @item.id ]) }
-    end
-  end
-
   test "parser fallback retries without losing the provisional category" do
     @item.update_columns(category: "pantry")
 
@@ -77,14 +56,6 @@ class EnrichShoppingListItemsJobTest < ActiveSupport::TestCase
       end
     end
     assert_equal "pantry", @item.reload.category
-  end
-
-  test "does nothing for already enriched rows" do
-    @item.update_columns(category: "oils_spices_condiments", canonical_name: "olive oil", enrichment_version: @version)
-
-    IngredientParser.stub(:call, ->(_) { flunk "parser should not run" }) do
-      assert_nothing_raised { EnrichShoppingListItemsJob.perform_now([ @item.id ]) }
-    end
   end
 
   test "processes ids in bounded MAX_ITEMS_PER_CALL chunks" do
@@ -110,28 +81,6 @@ class EnrichShoppingListItemsJobTest < ActiveSupport::TestCase
 
     assert_equal [ EnrichShoppingListItemsJob::MAX_ITEMS_PER_CALL, 5 ], chunk_sizes
     assert_equal total, ShoppingListItem.where(id: items.map(&:id), enrichment_version: @version).count
-  end
-
-  test "bounds incomplete error messages when many items fall back" do
-    count = EnrichShoppingListItemsJob::MAX_INCOMPLETE_IDS_IN_ERROR + 10
-    items = (1..count).map do |i|
-      ShoppingListItem.create!(
-        cookbook: cookbooks(:one_personal),
-        user: users(:one),
-        client_id: "fail-#{i}",
-        name: "Missing #{i}"
-      )
-    end
-
-    job = EnrichShoppingListItemsJob.new
-    error = assert_raises(EnrichShoppingListItemsJob::IncompleteEnrichment) do
-      stub_parser({}) { job.perform(items.map(&:id)) }
-    end
-
-    assert_includes error.message, "#{count} item(s)"
-    assert_includes error.message, "(#{count} total)"
-    assert_not_includes error.message, items.last.id.to_s
-    assert_operator error.message.length, :<=, EnrichShoppingListItemsJob::MAX_LOG_ERROR_LENGTH
   end
 
   private

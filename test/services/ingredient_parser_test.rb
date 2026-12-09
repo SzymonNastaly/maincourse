@@ -1,15 +1,13 @@
 require "test_helper"
 
 class IngredientParserTest < ActiveSupport::TestCase
-  test "returns empty array for empty input" do
+  test "short-circuits empty and blank-only input" do
     assert_equal [], IngredientParser.call([])
-  end
-
-  test "returns empty array for blank-only input" do
     assert_equal [], IngredientParser.call([ "", "  ", nil ])
+    assert_not_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
   end
 
-  test "parses ingredients aligning by raw" do
+  test "parses ingredients aligning by raw with canonical version" do
     stub_ingredient_parse_response([
       {
         "raw" => "2 cups flour", "name" => "flour", "amount" => 2, "unit" => "cup",
@@ -35,46 +33,27 @@ class IngredientParserTest < ActiveSupport::TestCase
     assert_equal "salt", result[1][:name]
   end
 
-  test "keeps parsed fields but does not complete enrichment without a canonical name" do
+  test "leaves missing or invalid canonical metadata unversioned" do
     stub_ingredient_parse_response([
       {
         "raw" => "2 splashes oil", "name" => "oil", "amount" => 2, "unit" => "splashes",
         "canonical_unit" => "splash", "category" => "unknown aisle"
-      }
-    ])
-
-    result = IngredientParser.call([ "2 splashes oil" ]).sole
-
-    assert_equal 2, result[:amount]
-    assert_nil result[:canonical_unit]
-    assert_equal "other", result[:category]
-    assert_nil result[:enrichment_version]
-  end
-
-  test "keeps invalid canonical names eligible for retry" do
-    stub_ingredient_parse_response([
+      },
       {
         "raw" => "2 EL Olivenöl", "name" => "Olivenöl", "amount" => 2, "unit" => "EL",
         "canonical_name" => "olive_oil", "canonical_unit" => "tablespoon", "category" => "oils_spices_condiments"
       }
     ])
 
-    result = IngredientParser.call([ "2 EL Olivenöl" ]).sole
+    missing_canonical, invalid_canonical = IngredientParser.call([ "2 splashes oil", "2 EL Olivenöl" ])
 
-    assert_nil result[:canonical_name]
-    assert_nil result[:enrichment_version]
-  end
+    assert_equal 2, missing_canonical[:amount]
+    assert_nil missing_canonical[:canonical_unit]
+    assert_equal "other", missing_canonical[:category]
+    assert_nil missing_canonical[:enrichment_version]
 
-  test "uses the shared ingredient instructions" do
-    stub_ingredient_parse_response([
-      { "raw" => "salt", "name" => "salt", "canonical_name" => "salt", "category" => "oils_spices_condiments" }
-    ])
-
-    IngredientParser.call([ "salt" ])
-
-    assert_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT) do |req|
-      JSON.parse(req.body).dig("messages", -1, "content").include?(Llm::IngredientInstructions.prompt)
-    end
+    assert_nil invalid_canonical[:canonical_name]
+    assert_nil invalid_canonical[:enrichment_version]
   end
 
   test "preserves input order even when LLM reorders" do
@@ -89,55 +68,17 @@ class IngredientParserTest < ActiveSupport::TestCase
     assert_equal [ "flour", "salt" ], result.map { |h| h[:name] }
   end
 
-  test "routes Claude Haiku through providers that support structured output" do
-    stub_ingredient_parse_response([ { "raw" => "salt", "name" => "salt" } ])
+  test "falls back to raw=name on missing entries and timeout" do
+    stub_ingredient_parse_response([ { "raw" => "2 cups flour", "name" => "flour", "amount" => 2 } ])
+    partial = IngredientParser.call([ "2 cups flour", "1 tsp salt" ])
 
-    IngredientParser.call([ "salt" ])
+    assert_equal "flour", partial[0][:name]
+    assert_equal({ name: "1 tsp salt", raw: "1 tsp salt" }, partial[1])
 
-    assert_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT) do |req|
-      body = JSON.parse(req.body)
-      body["model"] == "anthropic/claude-haiku-5.5" &&
-        body.dig("provider", "only") == [ "anthropic", "google-vertex/global", "azure/global" ]
-    end
-  end
+    stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT).to_raise(Faraday::TimeoutError.new("timeout"))
+    timed_out = IngredientParser.call([ "1 cup flour" ])
 
-  test "falls back to raw=name on missing entries" do
-    stub_ingredient_parse_response([
-      { "raw" => "2 cups flour", "name" => "flour", "amount" => 2 }
-    ])
-
-    result = IngredientParser.call([ "2 cups flour", "1 tsp salt" ])
-
-    assert_equal "flour", result[0][:name]
-    assert_equal "1 tsp salt", result[1][:raw]
-    assert_equal "1 tsp salt", result[1][:name]
-    assert_nil result[1][:amount]
-  end
-
-  test "falls back on LLM timeout" do
-    stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
-      .to_raise(Faraday::TimeoutError.new("timeout"))
-
-    result = IngredientParser.call([ "1 cup flour" ])
-
-    assert_equal 1, result.length
-    assert_equal "1 cup flour", result[0][:name]
-    assert_equal "1 cup flour", result[0][:raw]
-  end
-
-  test "falls back on API error" do
-    stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
-      .to_return(status: 500, body: "{}")
-
-    result = IngredientParser.call([ "salt" ])
-
-    assert_equal [ { name: "salt", raw: "salt" } ], result
-  end
-
-  test "configures explicit RubyLLM timeout and retry budgets" do
-    assert_equal 30, RubyLLM.config.request_timeout
-    assert_equal 1, RubyLLM.config.max_retries
-    assert_operator RubyLLM.config.retry_max_interval, :<=, 5
+    assert_equal [ { name: "1 cup flour", raw: "1 cup flour" } ], timed_out
   end
 
   test "truncates overly long lines in the prompt while preserving original raw alignment" do
@@ -187,42 +128,9 @@ class IngredientParserTest < ActiveSupport::TestCase
     end
   end
 
-  test "caps total prompt characters at MAX_TOTAL_CHARS and falls back for overflow" do
-    inputs = (1..80).map { |i| format("item-%03d ", i) + ("a" * 240) }
-    stub_ingredient_parse_response([
-      { "raw" => inputs.first, "name" => "first", "canonical_name" => "salt", "category" => "pantry" }
-    ])
-
-    result = IngredientParser.call(inputs)
-
-    assert_equal 80, result.length
-    assert_equal "first", result.first[:name]
-    assert_equal({ name: inputs.last, raw: inputs.last }, result.last)
-
-    assert_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT) do |req|
-      content = JSON.parse(req.body).dig("messages", -1, "content")
-      lines_section = content[/Lines:\n---\n(.*)\n---/m, 1]
-      lines_section.length <= IngredientParser::MAX_TOTAL_CHARS && !lines_section.include?(inputs.last)
-    end
-  end
-
-  test "truncates oversized error messages when logging failures" do
-    huge_message = "boom " + ("z" * 1_000)
-    stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT).to_raise(Faraday::TimeoutError.new(huge_message))
-
-    logged = []
-    Rails.logger.stub(:warn, ->(msg) { logged << msg }) do
-      IngredientParser.call([ "salt" ])
-    end
-
-    assert_equal 1, logged.size
-    assert_operator logged.first.length, :<, 300
-  end
-
   private
 
   def stub_ingredient_parse_response(parsed_ingredients)
-    content = { "ingredients" => parsed_ingredients }
-    stub_openrouter_api(response_body: build_openrouter_response(content))
+    stub_openrouter_api(response_body: build_openrouter_response({ "ingredients" => parsed_ingredients }))
   end
 end

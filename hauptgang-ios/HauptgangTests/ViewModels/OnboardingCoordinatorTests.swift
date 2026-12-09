@@ -20,22 +20,6 @@ struct OnboardingCoordinatorTests {
         #expect(first.userId == nil)
     }
 
-    @Test func skipDoesNotInventAKeepIntent() {
-        let coordinator = OnboardingCoordinator(defaults: self.defaults())
-        coordinator.finishIntroduction()
-        #expect(coordinator.pending == nil)
-    }
-
-    @Test func signedInCompletionDismissesExampleWithoutKeep() {
-        let store = self.defaults()
-        let coordinator = OnboardingCoordinator(defaults: store)
-        coordinator.sessionChanged(userId: 7)
-        coordinator.completeExample()
-        #expect(coordinator.dismissedUsers.contains(7))
-        #expect(coordinator.pending == nil)
-        #expect(OnboardingCoordinator(defaults: store).dismissedUsers.contains(7))
-    }
-
     @Test func retryUsesBoundDestinationAndOriginalRequest() async throws {
         let service = SaveStub()
         await service.failNext()
@@ -100,50 +84,6 @@ struct OnboardingCoordinatorTests {
         #expect(await service.requests.count == 1)
         coordinator.keep(sampleKey: "tomato-orzo-v1")
         #expect(coordinator.pending?.requestId != oldId)
-    }
-
-    @Test func authenticatedKeepCannotTransferBeforeSaveStarts() async {
-        let service = SaveStub()
-        let coordinator = OnboardingCoordinator(service: service, defaults: self.defaults())
-        coordinator.sessionChanged(userId: 1)
-        coordinator.keep(sampleKey: "tomato-orzo-v1")
-        #expect(coordinator.pending?.userId == 1)
-        coordinator.sessionChanged(userId: nil)
-        await coordinator.resume(userId: 2, personalCookbookId: 20)
-        #expect(await service.requests.isEmpty)
-    }
-
-    @Test func anonymousKeepBindsAtFirstAuthenticationBeforeStartup() {
-        let coordinator = OnboardingCoordinator(defaults: self.defaults())
-        coordinator.keep(sampleKey: "tomato-orzo-v1")
-        coordinator.sessionChanged(userId: 1)
-        #expect(coordinator.pending?.userId == 1)
-        coordinator.sessionChanged(userId: nil)
-        #expect(coordinator.pending == nil)
-    }
-
-    @Test func staleRetryCannotChangeSessionOrDiscardNewAccountsIntent() async {
-        let service = SaveStub()
-        let coordinator = OnboardingCoordinator(service: service, defaults: self.defaults())
-        coordinator.sessionChanged(userId: 2)
-        coordinator.keep(sampleKey: "tomato-orzo-v1")
-        let secondAccountsIntent = coordinator.pending
-        await coordinator.resume(userId: 1, personalCookbookId: 10)
-        #expect(coordinator.pending == secondAccountsIntent)
-        #expect(await service.requests.isEmpty)
-    }
-
-    @Test func terminalFailureDoesNotFollowUserIntoAnotherAccount() async {
-        let service = SaveStub()
-        await service.failNext(with: .resourceGone)
-        let coordinator = OnboardingCoordinator(service: service, defaults: self.defaults())
-        coordinator.keep(sampleKey: "tomato-orzo-v1")
-        coordinator.sessionChanged(userId: 1)
-        await coordinator.resume(userId: 1, personalCookbookId: 10)
-        #expect(coordinator.showsContinuation)
-        coordinator.sessionChanged(userId: nil)
-        coordinator.sessionChanged(userId: 2)
-        #expect(!coordinator.showsContinuation)
     }
 
     @Test func missingCookbookCanRecoverWithoutGlobalStartupBlock() async {

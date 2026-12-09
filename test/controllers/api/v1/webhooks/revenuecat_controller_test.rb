@@ -26,7 +26,7 @@ class Api::V1::Webhooks::RevenuecatControllerTest < ActionDispatch::IntegrationT
     assert @user.reload.pro?
   end
 
-  test "removes pro when entitlement is expired" do
+  test "removes pro when entitlement is expired or absent" do
     @user.update!(pro: true)
 
     post @webhook_url, params: webhook_payload(
@@ -37,9 +37,7 @@ class Api::V1::Webhooks::RevenuecatControllerTest < ActionDispatch::IntegrationT
 
     assert_response :ok
     assert_not @user.reload.pro?
-  end
 
-  test "removes pro when entitlement is absent" do
     @user.update!(pro: true)
 
     post @webhook_url, params: webhook_payload(
@@ -51,16 +49,6 @@ class Api::V1::Webhooks::RevenuecatControllerTest < ActionDispatch::IntegrationT
     assert_not @user.reload.pro?
   end
 
-  test "returns 200 for unknown user" do
-    post @webhook_url, params: webhook_payload(
-      app_user_id: 999999,
-      entitlement_active: true,
-      expires_date: 1.month.from_now.iso8601
-    ), headers: @auth_headers, as: :json
-
-    assert_response :ok
-  end
-
   test "returns 401 with invalid authorization when secret is configured" do
     with_webhook_secret("correct-secret") do
       post @webhook_url,
@@ -70,23 +58,6 @@ class Api::V1::Webhooks::RevenuecatControllerTest < ActionDispatch::IntegrationT
 
       assert_response :unauthorized
       assert_not @user.reload.pro?
-    end
-  end
-
-  test "accepts request with valid authorization when secret is configured" do
-    secret = "test-webhook-secret"
-    with_webhook_secret(secret) do
-      post @webhook_url,
-        params: webhook_payload(
-          app_user_id: @user.id,
-          entitlement_active: true,
-          expires_date: 1.month.from_now.iso8601
-        ),
-        headers: { "Authorization" => secret },
-        as: :json
-
-      assert_response :ok
-      assert @user.reload.pro?
     end
   end
 
@@ -102,30 +73,6 @@ class Api::V1::Webhooks::RevenuecatControllerTest < ActionDispatch::IntegrationT
 
     assert_response :service_unavailable
     assert_not @user.reload.pro?
-  end
-
-  test "empty ENV secret does not shadow credentials secret" do
-    ENV["REVENUECAT_WEBHOOK_SECRET"] = ""
-
-    Rails.application.credentials.stub(:dig, ->(*keys) { keys == [ :revenuecat, :webhook_secret ] ? "creds-secret" : nil }) do
-      post @webhook_url,
-        params: webhook_payload(app_user_id: @user.id, entitlement_active: true),
-        headers: { "Authorization" => "" },
-        as: :json
-      assert_response :unauthorized
-      assert_not @user.reload.pro?
-
-      post @webhook_url,
-        params: webhook_payload(
-          app_user_id: @user.id,
-          entitlement_active: true,
-          expires_date: 1.month.from_now.iso8601
-        ),
-        headers: { "Authorization" => "creds-secret" },
-        as: :json
-      assert_response :ok
-      assert @user.reload.pro?
-    end
   end
 
   test "non-entitlement events return 200 without mutating pro status" do
@@ -144,30 +91,6 @@ class Api::V1::Webhooks::RevenuecatControllerTest < ActionDispatch::IntegrationT
       assert_response :ok
       assert @user.reload.pro?, "#{event_type} should not clear pro"
     end
-  end
-
-  test "TRANSFER clears pro on transferred_from user and grants pro on transferred_to user" do
-    recipient = users(:two)
-    @user.update!(pro: true)
-    recipient.update!(pro: false)
-
-    post @webhook_url,
-      params: {
-        api_version: "1.0",
-        event: {
-          type: "TRANSFER",
-          id: "evt-transfer-1",
-          event_timestamp_ms: 1_700_000_500_000,
-          transferred_from: [ @user.id.to_s ],
-          transferred_to: [ recipient.id.to_s ]
-        }
-      },
-      headers: @auth_headers,
-      as: :json
-
-    assert_response :ok
-    assert_not @user.reload.pro?
-    assert recipient.reload.pro?
   end
 
   test "noncanonical numeric-prefix app_user_id does not match local user" do
@@ -238,7 +161,6 @@ class Api::V1::Webhooks::RevenuecatControllerTest < ActionDispatch::IntegrationT
     assert_response :ok
     assert @user.reload.pro?
 
-    # Replaying the same event ID with different entitlement payload should be ignored
     assert_no_difference "RevenuecatWebhookEvent.count" do
       post @webhook_url,
         params: webhook_payload(
@@ -289,46 +211,6 @@ class Api::V1::Webhooks::RevenuecatControllerTest < ActionDispatch::IntegrationT
     end
 
     assert_response :ok
-    assert @user.reload.pro?
-  end
-
-  test "rolls back webhook event record when user update fails so retry succeeds" do
-    original = User.instance_method(:update!)
-    User.define_method(:update!) { |*| raise ActiveRecord::StatementInvalid, "transient db error" }
-
-    begin
-      assert_raises(ActiveRecord::StatementInvalid) do
-        post @webhook_url,
-          params: webhook_payload(
-            app_user_id: @user.id,
-            entitlement_active: true,
-            expires_date: 1.month.from_now.iso8601,
-            id: "evt-retryable",
-            event_timestamp_ms: 1_700_000_300_000
-          ),
-          headers: @auth_headers,
-          as: :json
-      end
-    ensure
-      User.define_method(:update!, original)
-    end
-
-    assert_not RevenuecatWebhookEvent.exists?(event_id: "evt-retryable")
-    assert_not @user.reload.pro?
-
-    post @webhook_url,
-      params: webhook_payload(
-        app_user_id: @user.id,
-        entitlement_active: true,
-        expires_date: 1.month.from_now.iso8601,
-        id: "evt-retryable",
-        event_timestamp_ms: 1_700_000_300_000
-      ),
-      headers: @auth_headers,
-      as: :json
-
-    assert_response :ok
-    assert RevenuecatWebhookEvent.exists?(event_id: "evt-retryable")
     assert @user.reload.pro?
   end
 

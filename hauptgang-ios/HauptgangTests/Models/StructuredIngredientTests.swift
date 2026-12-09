@@ -3,8 +3,6 @@ import Foundation
 import XCTest
 
 final class StructuredIngredientTests: XCTestCase {
-    // MARK: - Decoding (snake_case → camelCase via APIClient strategy)
-
     private func makeDecoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
@@ -29,7 +27,7 @@ final class StructuredIngredientTests: XCTestCase {
         }
         """.data(using: .utf8))
 
-        let ingredient = try makeDecoder().decode(StructuredIngredient.self, from: json)
+        let ingredient = try self.makeDecoder().decode(StructuredIngredient.self, from: json)
 
         XCTAssertEqual(ingredient.id, 7)
         XCTAssertEqual(ingredient.amount, Decimal(string: "0.5"))
@@ -44,75 +42,16 @@ final class StructuredIngredientTests: XCTestCase {
         XCTAssertTrue(ingredient.hasStructuredFields)
     }
 
-    func testDecode_nullDecimalsBecomeNil() throws {
-        let json = try XCTUnwrap("""
-        {
-          "id": 1,
-          "position": 0,
-          "amount": null,
-          "amount_max": null,
-          "unit": null,
-          "name": "salt to taste",
-          "note": null,
-          "raw": "salt to taste"
-        }
-        """.data(using: .utf8))
+    func testDecode_shoppingDefaultIncluded() throws {
+        let decoder = self.makeDecoder()
+        let excluded = Data(#"{"id":1,"position":0,"name":"Salz","shopping_default_included":false,"raw":"Salz"}"#.utf8)
+        let missing = Data(#"{"id":2,"position":1,"raw":"salt"}"#.utf8)
+        let null = Data(#"{"id":3,"position":2,"shopping_default_included":null,"raw":"water"}"#.utf8)
 
-        let ingredient = try makeDecoder().decode(StructuredIngredient.self, from: json)
-
-        XCTAssertNil(ingredient.amount)
-        XCTAssertNil(ingredient.amountMax)
-        XCTAssertNil(ingredient.unit)
-        XCTAssertFalse(ingredient.hasStructuredFields)
+        XCTAssertFalse(try decoder.decode(StructuredIngredient.self, from: excluded).shoppingDefaultIncluded)
+        XCTAssertTrue(try decoder.decode(StructuredIngredient.self, from: missing).shoppingDefaultIncluded)
+        XCTAssertTrue(try decoder.decode(StructuredIngredient.self, from: null).shoppingDefaultIncluded)
     }
-
-    func testDecode_unitOnlyIsConsideredStructured() throws {
-        let json = try XCTUnwrap("""
-        {
-          "id": 1,
-          "position": 0,
-          "amount": null,
-          "amount_max": null,
-          "unit": "pinch",
-          "name": "salt",
-          "note": null,
-          "raw": "pinch of salt"
-        }
-        """.data(using: .utf8))
-
-        let ingredient = try makeDecoder().decode(StructuredIngredient.self, from: json)
-        XCTAssertTrue(ingredient.hasStructuredFields)
-    }
-
-    func testDecode_falseShoppingDefaultFromAPI() throws {
-        let json = try XCTUnwrap("""
-        {
-          "id": 1,
-          "position": 0,
-          "name": "Salz",
-          "shopping_default_included": false,
-          "raw": "Salz nach Geschmack"
-        }
-        """.data(using: .utf8))
-
-        let ingredient = try self.makeDecoder().decode(StructuredIngredient.self, from: json)
-
-        XCTAssertFalse(ingredient.shoppingDefaultIncluded)
-    }
-
-    func testDecode_missingOrNullShoppingDefaultIsIncluded() throws {
-        let missing = try XCTUnwrap("""
-        { "id": 1, "position": 0, "raw": "salt" }
-        """.data(using: .utf8))
-        let null = try XCTUnwrap("""
-        { "id": 2, "position": 1, "shopping_default_included": null, "raw": "water" }
-        """.data(using: .utf8))
-
-        XCTAssertTrue(try self.makeDecoder().decode(StructuredIngredient.self, from: missing).shoppingDefaultIncluded)
-        XCTAssertTrue(try self.makeDecoder().decode(StructuredIngredient.self, from: null).shoppingDefaultIncluded)
-    }
-
-    // MARK: - Round trip
 
     func testEncodeDecodeRoundTrip_preservesDecimals() throws {
         let ingredient = StructuredIngredient(
@@ -127,6 +66,7 @@ final class StructuredIngredientTests: XCTestCase {
             canonicalUnit: "gram",
             category: "pantry",
             enrichmentVersion: 1,
+            shoppingDefaultIncluded: false,
             raw: "0.5–200 g sugar, fine"
         )
 
@@ -135,27 +75,8 @@ final class StructuredIngredientTests: XCTestCase {
         let roundTripped = try JSONDecoder().decode(StructuredIngredient.self, from: data)
 
         XCTAssertEqual(roundTripped, ingredient)
-    }
-
-    func testCachedRoundTrip_preservesExcludedShoppingDefault() throws {
-        let ingredient = StructuredIngredient(
-            id: 1,
-            position: 0,
-            name: "Salz",
-            canonicalName: "salt",
-            shoppingDefaultIncluded: false,
-            raw: "Salz nach Geschmack"
-        )
-
-        let data = try JSONEncoder().encode(ingredient)
-        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let roundTripped = try JSONDecoder().decode(StructuredIngredient.self, from: data)
-
-        XCTAssertEqual(json["shoppingDefaultIncluded"] as? Bool, false)
         XCTAssertFalse(roundTripped.shoppingDefaultIncluded)
     }
-
-    // MARK: - resolvedIngredients fallback
 
     func testResolvedIngredients_usesStructuredWhenPresent() {
         let recipe = self.makeRecipe(
@@ -174,26 +95,17 @@ final class StructuredIngredientTests: XCTestCase {
     }
 
     func testResolvedIngredients_fallsBackToStringsWhenStructuredMissing() {
-        let recipe = self.makeRecipe(
-            ingredients: ["200g flour", "1 tsp salt"],
-            structured: nil
-        )
-
-        let resolved = recipe.resolvedIngredients
-
+        let missing = self.makeRecipe(ingredients: ["200g flour", "1 tsp salt"], structured: nil)
+        let resolved = missing.resolvedIngredients
         XCTAssertEqual(resolved.count, 2)
         XCTAssertEqual(resolved[0].raw, "200g flour")
         XCTAssertEqual(resolved[0].name, "200g flour")
         XCTAssertLessThan(resolved[0].id, 0, "synthetic ids should be negative to avoid collisions")
         XCTAssertFalse(resolved[0].hasStructuredFields)
-    }
 
-    func testResolvedIngredients_fallsBackWhenStructuredIsEmptyArray() {
-        let recipe = self.makeRecipe(ingredients: ["just one"], structured: [])
-        XCTAssertEqual(recipe.resolvedIngredients.first?.raw, "just one")
+        let empty = self.makeRecipe(ingredients: ["just one"], structured: [])
+        XCTAssertEqual(empty.resolvedIngredients.first?.raw, "just one")
     }
-
-    // MARK: - Helpers
 
     private func makeRecipe(
         ingredients: [String],

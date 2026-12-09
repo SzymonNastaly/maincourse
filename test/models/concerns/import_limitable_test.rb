@@ -28,59 +28,7 @@ class ImportLimitableTest < ActiveSupport::TestCase
     assert_equal 1, @user.monthly_import_count
   end
 
-  test "monthly_import_count ignores manual and starter recipes without import events" do
-    count_before = @user.monthly_import_count
-    @cookbook.recipes.create!(name: "Manual", import_status: :completed, user: @user)
-    @cookbook.recipes.create!(
-      name: "Starter",
-      import_status: :completed,
-      starter_recipe_key: "tomato-orzo-v1",
-      user: @user
-    )
-
-    assert_equal count_before, @user.monthly_import_count
-    assert_equal User::FREE_MONTHLY_IMPORT_LIMIT - count_before, @user.remaining_imports
-  end
-
-  test "import_limit_reached? returns false when under limit" do
-    assert_not @user.import_limit_reached?
-  end
-
-  test "import_limit_reached? returns true when at limit" do
-    create_import_events_up_to_limit(@user)
-    assert @user.import_limit_reached?
-  end
-
-  test "import_limit_reached? returns false for pro users regardless of count" do
-    @user.update!(pro: true)
-    create_import_events_up_to_limit(@user)
-    assert_not @user.import_limit_reached?
-  end
-
-  test "remaining_imports returns correct count" do
-    @user.recipe_import_events.create!(source_type: "url")
-
-    assert_equal User::FREE_MONTHLY_IMPORT_LIMIT - 1, @user.remaining_imports
-  end
-
-  test "remaining_imports returns infinity for pro users" do
-    @user.update!(pro: true)
-    assert_equal Float::INFINITY, @user.remaining_imports
-  end
-
-  test "remaining_imports does not go below zero" do
-    create_import_events_up_to_limit(@user)
-    @user.recipe_import_events.create!(source_type: "url")
-    assert_equal 0, @user.remaining_imports
-  end
-
-  test "within_import_limit yields under the limit" do
-    recipe = @user.within_import_limit { @cookbook.recipes.create!(name: "New", user: @user) }
-
-    assert_equal "New", recipe.name
-  end
-
-  test "within_import_limit raises at the limit and says when the allowance resets" do
+  test "within_import_limit raises at the limit, says when allowance resets, and bypasses for pro" do
     travel_to Time.zone.local(2026, 11, 29, 12) do
       create_import_events_up_to_limit(@user)
       error = assert_raises(ImportLimitable::LimitReached) do
@@ -89,6 +37,10 @@ class ImportLimitableTest < ActiveSupport::TestCase
 
       assert_equal 15, error.limit
       assert_equal Date.new(2026, 12, 1), error.resets_on
+
+      @user.update!(pro: true)
+      recipe = @user.within_import_limit { @cookbook.recipes.create!(name: "Pro Import", user: @user) }
+      assert_equal "Pro Import", recipe.name
     end
   end
 

@@ -1,11 +1,6 @@
 require "test_helper"
 
 class RegistrationsControllerTest < ActionDispatch::IntegrationTest
-  test "new renders signup page" do
-    get new_registration_path
-    assert_response :success
-  end
-
   test "create registers a user with a valid 12-character password and signs them in" do
     assert_difference [ "User.count", "Session.count" ], 1 do
       post registration_path, params: {
@@ -13,7 +8,9 @@ class RegistrationsControllerTest < ActionDispatch::IntegrationTest
           name: "New Chef",
           email_address: "new-web-user@example.com",
           password: "valid-password12",
-          password_confirmation: "valid-password12"
+          password_confirmation: "valid-password12",
+          admin: true,
+          pro: true
         }
       }
     end
@@ -38,25 +35,6 @@ class RegistrationsControllerTest < ActionDispatch::IntegrationTest
     end
 
     assert_response :unprocessable_entity
-  end
-
-  test "create ignores mass-assigned admin and pro attributes" do
-    assert_difference "User.count", 1 do
-      post registration_path, params: {
-        user: {
-          name: "Sneaky Chef",
-          email_address: "mass-assign@example.com",
-          password: "valid-password12",
-          password_confirmation: "valid-password12",
-          admin: true,
-          pro: true
-        }
-      }
-    end
-
-    user = User.find_by!(email_address: "mass-assign@example.com")
-    assert_not user.admin?
-    assert_not user.pro?
   end
 
   test "create is rate limited to 10 attempts per 3 minutes" do

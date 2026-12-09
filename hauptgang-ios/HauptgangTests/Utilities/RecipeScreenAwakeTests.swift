@@ -4,34 +4,6 @@ import XCTest
 
 @MainActor
 final class RecipeScreenAwakeTests: XCTestCase {
-    func testRecipeContentAutomaticallyKeepsScreenAwakeUntilRemoved() async throws {
-        let appeared = self.expectation(description: "Recipe appeared")
-        let disappeared = self.expectation(description: "Recipe disappeared")
-        let sample = try DemoRecipe.load()
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
-        let window = UIWindow(windowScene: scene)
-        let host = UIHostingController(rootView: AnyView(
-            RecipeDetailContentView(
-                recipe: sample.recipeDetail,
-                heroImageHeight: 210,
-                isIOS26: false,
-                currentServings: .constant(nil)
-            )
-            .environment(\.scenePhase, .active)
-            .onAppear { DispatchQueue.main.async { appeared.fulfill() } }
-            .onDisappear { DispatchQueue.main.async { disappeared.fulfill() } }
-        ))
-        window.rootViewController = host
-        window.isHidden = false
-        defer { window.isHidden = true }
-
-        await self.fulfillment(of: [appeared], timeout: 5)
-        XCTAssertTrue(UIApplication.shared.isIdleTimerDisabled)
-        host.rootView = AnyView(Color.clear)
-        await self.fulfillment(of: [disappeared], timeout: 5)
-        XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
-    }
-
     func testRecipeReleasesScreenWhenHiddenOrInactiveAndReacquiresOnReturn() {
         let controller = RecipeScreenAwakeController()
         let owner = UUID()

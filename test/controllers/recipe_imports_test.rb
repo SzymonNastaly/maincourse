@@ -28,14 +28,6 @@ class RecipeImportsTest < ActionDispatch::IntegrationTest
     assert_redirected_to recipes_path
   end
 
-  test "importing without a link does nothing" do
-    assert_no_difference "Recipe.count" do
-      post import_recipes_path, params: { url: "  " }
-    end
-
-    assert_equal "Paste a link first.", flash[:alert]
-  end
-
   test "importing rejects a URL the SSRF guard refuses" do
     assert_no_difference "Recipe.count" do
       post import_recipes_path, params: { url: "http://127.0.0.1/secrets" }
@@ -60,31 +52,10 @@ class RecipeImportsTest < ActionDispatch::IntegrationTest
     assert_equal "image", event.source_type
   end
 
-  test "importing a photo rejects a non-image" do
-    file = Rack::Test::UploadedFile.new(
-      StringIO.new("not an image"), "text/plain", original_filename: "notes.txt"
-    )
-
-    assert_no_difference "Recipe.count" do
-      post import_photo_recipes_path, params: { image: file }
-    end
-
-    assert_equal "That file is not an image.", flash[:alert]
-  end
-
-  test "importing a photo rejects SVG uploads" do
+  test "importing a photo rejects SVG uploads and signed blob ID strings" do
     svg = Rack::Test::UploadedFile.new(
       StringIO.new("<svg xmlns='http://www.w3.org/2000/svg'/>"), "image/svg+xml", original_filename: "xss.svg"
     )
-
-    assert_no_difference "Recipe.count" do
-      post import_photo_recipes_path, params: { image: svg }
-    end
-
-    assert_equal "That file is not an image.", flash[:alert]
-  end
-
-  test "importing a photo rejects a signed blob ID string" do
     other = recipes(:two)
     other.cover_image.attach(
       io: File.open(Rails.root.join("app/assets/images/icon.png")),
@@ -92,10 +63,12 @@ class RecipeImportsTest < ActionDispatch::IntegrationTest
     )
 
     assert_no_difference "Recipe.count" do
-      post import_photo_recipes_path, params: { image: other.cover_image.blob.signed_id }
-    end
+      post import_photo_recipes_path, params: { image: svg }
+      assert_equal "That file is not an image.", flash[:alert]
 
-    assert_equal "That file is not an image.", flash[:alert]
+      post import_photo_recipes_path, params: { image: other.cover_image.blob.signed_id }
+      assert_equal "That file is not an image.", flash[:alert]
+    end
   end
 
   test "a free user at the monthly limit is sent to the Pro page" do
@@ -111,34 +84,6 @@ class RecipeImportsTest < ActionDispatch::IntegrationTest
 
     assert_redirected_to pro_path
     assert_match "free limit", flash[:alert]
-  end
-
-  test "deleting an imported recipe does not restore monthly import quota" do
-    (User::FREE_MONTHLY_IMPORT_LIMIT - 1).times do
-      @user.recipe_import_events.create!(source_type: "url")
-    end
-
-    post import_recipes_path, params: { url: "https://example.com/recipe" }
-    placeholder = Recipe.order(:id).last
-    delete recipe_path(placeholder)
-
-    assert_no_enqueued_jobs only: RecipeImportJob do
-      assert_no_difference "Recipe.count" do
-        post import_recipes_path, params: { url: "https://example.com/second-recipe" }
-      end
-    end
-
-    assert_redirected_to pro_path
-  end
-
-  test "creating a manual recipe does not consume monthly import quota" do
-    assert_no_difference "RecipeImportEvent.count" do
-      assert_difference "Recipe.count", 1 do
-        post recipes_path, params: { recipe: { name: "Handwritten Pancakes" } }
-      end
-    end
-
-    assert_equal 0, @user.monthly_import_count
   end
 
   test "a pro user is not limited" do

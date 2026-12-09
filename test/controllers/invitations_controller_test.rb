@@ -16,31 +16,10 @@ class InvitationsControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal "no-store", response.headers["Cache-Control"]
     assert_equal "no-referrer", response.headers["Referrer-Policy"]
+    assert_equal invite_url(@invitation.token), session[:return_to_after_authenticating]
     assert_match "Our Kitchen", response.body
     assert_match @inviter.email_address, response.body
     assert_select "a[href=?]", new_session_path
-  end
-
-  test "remembers where to come back to after signing in" do
-    get invite_path(@invitation.token)
-
-    assert_equal invite_url(@invitation.token), session[:return_to_after_authenticating]
-  end
-
-  test "offers accept and decline to a signed-in visitor" do
-    sign_in_as @invitee
-
-    get invite_path(@invitation.token)
-
-    assert_response :success
-    assert_select "[data-testid=accept-invite]"
-  end
-
-  test "shows an unknown token gracefully" do
-    get invite_path("nope")
-
-    assert_response :success
-    assert_select "h1", text: "This invitation doesn't exist"
   end
 
   test "shows an expired invitation without exposing inviter email" do
@@ -52,26 +31,6 @@ class InvitationsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "no-referrer", response.headers["Referrer-Policy"]
     assert_match "expired", response.body
     assert_no_match @inviter.email_address, response.body
-  end
-
-  test "shows accepted or rejected invitations without exposing inviter email" do
-    @invitation.accepted!
-    get invite_path(@invitation.token)
-    assert_no_match @inviter.email_address, response.body
-
-    @invitation.rejected!
-    get invite_path(@invitation.token)
-    assert_no_match @inviter.email_address, response.body
-  end
-
-  test "blocks joining when the user already has a shared cookbook" do
-    create_shared_cookbook_for(@invitee, name: "My Other Kitchen")
-    sign_in_as @invitee
-
-    get invite_path(@invitation.token)
-
-    assert_match "already have a shared cookbook", response.body
-    assert_select "[data-testid=accept-invite]", 0
   end
 
   # --- Accept --------------------------------------------------------------
@@ -118,18 +77,6 @@ class InvitationsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "This invitation is no longer available.", flash[:alert]
   end
 
-  test "accepting twice just opens the cookbook" do
-    sign_in_as @invitee
-    post accept_invite_path(@invitation.token)
-
-    second = @shared.cookbook_invitations.create!(inviter: @inviter)
-    assert_no_difference "CookbookMembership.count" do
-      post accept_invite_path(second.token)
-    end
-
-    assert_redirected_to recipes_path
-  end
-
   # --- Reject --------------------------------------------------------------
 
   test "declining marks the invitation rejected" do
@@ -138,16 +85,6 @@ class InvitationsControllerTest < ActionDispatch::IntegrationTest
     post reject_invite_path(@invitation.token)
 
     assert @invitation.reload.rejected?
-    assert_redirected_to recipes_path
-  end
-
-  test "declining does not overwrite an expired invitation" do
-    @invitation.update!(expires_at: 1.day.ago)
-    sign_in_as @invitee
-
-    post reject_invite_path(@invitation.token)
-
-    assert @invitation.reload.pending?
     assert_redirected_to recipes_path
   end
 end

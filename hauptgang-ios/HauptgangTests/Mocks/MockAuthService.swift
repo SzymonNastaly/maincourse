@@ -1,18 +1,9 @@
 import Foundation
 @testable import Hauptgang
 
-/// Mock authentication service for testing
-/// Allows controlling login results and tracking method calls
 final class MockAuthService: AuthServiceProtocol, @unchecked Sendable {
     var loginResult: Result<User, Error> = .success(User(id: 1, email: "test@example.com"))
-    var logoutCalled = false
-    var deleteAccountCalled = false
-    var deleteAccountResult: Result<Void, Error> = .success(())
-    var currentUser: User?
-    var updateLifecycleResult: User?
     var oauthLoginResults: [Result<User, Error>] = []
-    private(set) var lastLifecycleValue: Bool?
-    private(set) var lastOAuthCredential: OAuthCredential?
     private(set) var oauthCredentials: [OAuthCredential] = []
     private(set) var creationIntents: [Bool] = []
 
@@ -30,7 +21,6 @@ final class MockAuthService: AuthServiceProtocol, @unchecked Sendable {
     }
 
     func login(with credential: OAuthCredential, allowAccountCreation: Bool) async throws -> User {
-        self.lastOAuthCredential = credential
         self.oauthCredentials.append(credential)
         self.creationIntents.append(allowAccountCreation)
         if !self.oauthLoginResults.isEmpty {
@@ -45,43 +35,17 @@ final class MockAuthService: AuthServiceProtocol, @unchecked Sendable {
         return user
     }
 
-    func updateLifecycleNotifications(_ enabled: Bool) async throws -> User {
-        self.lastLifecycleValue = enabled
-        guard let user = self.updateLifecycleResult else { throw APIError.invalidResponse }
-        return user
+    func updateLifecycleNotifications(_: Bool) async throws -> User {
+        throw APIError.invalidResponse
     }
 
-    func logout() async {
-        self.logoutCalled = true
-        self.currentUser = nil
-    }
-
-    func deleteAccount() async throws {
-        try self.deleteAccountResult.get()
-        self.deleteAccountCalled = true
-        self.currentUser = nil
-    }
-
+    func logout() async {}
+    func deleteAccount() async throws {}
     func getCurrentUser() async -> User? {
-        self.currentUser
+        nil
     }
 
     func isAuthenticated() async -> Bool {
-        self.currentUser != nil
-    }
-}
-
-/// Error type for testing failure scenarios
-enum MockAuthError: Error, LocalizedError {
-    case invalidCredentials
-    case networkError
-
-    var errorDescription: String? {
-        switch self {
-        case .invalidCredentials:
-            "Invalid email or password"
-        case .networkError:
-            "Network connection failed"
-        }
+        false
     }
 }

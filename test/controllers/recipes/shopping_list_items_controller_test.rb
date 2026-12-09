@@ -13,7 +13,8 @@ module Recipes
         post recipe_shopping_list_items_path(@recipe), params: {
           items: [
             { name: "Spaghetti", details: "200 g" },
-            { name: "Pancetta", details: "" }
+            { name: "Pancetta", details: "" },
+            { name: "  ", details: "" }
           ]
         }
       end
@@ -26,14 +27,6 @@ module Recipes
       assert_redirected_to shopping_list_items_path
     end
 
-    test "skips blank names" do
-      assert_difference "ShoppingListItem.count", 1 do
-        post recipe_shopping_list_items_path(@recipe), params: {
-          items: [ { name: "Eggs", details: "3" }, { name: "  ", details: "" } ]
-        }
-      end
-    end
-
     test "clear existing removes the whole current list before adding ingredients" do
       post recipe_shopping_list_items_path(@recipe), params: {
         clear_existing: true,
@@ -44,14 +37,6 @@ module Recipes
       assert_equal [ "Eggs" ], items.pluck(:name)
       assert_equal @recipe, items.first.source_recipe
       assert_redirected_to shopping_list_items_path
-    end
-
-    test "refuses when nothing was selected" do
-      assert_no_difference "ShoppingListItem.count" do
-        post recipe_shopping_list_items_path(@recipe), params: { items: [] }
-      end
-
-      assert_equal "Nothing selected.", flash[:alert]
     end
 
     test "cannot add from another user's recipe" do

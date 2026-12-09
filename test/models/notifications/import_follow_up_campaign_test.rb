@@ -13,104 +13,37 @@ class Notifications::ImportFollowUpCampaignTest < ActiveSupport::TestCase
     recipe
   end
 
-  test "suggests a recipe saved a few days ago and never used" do
-    recipe = saved_recipe
-
-    candidate = Notifications::ImportFollowUpCampaign.eligible_for(@user)
-
-    assert_not_nil candidate
-    assert_equal recipe, candidate.recipe
-    assert_equal "import_follow_up", candidate.campaign
-    assert_includes candidate.body, "Ramen"
-  end
-
-  test "ignores a recipe saved too recently" do
-    saved_recipe(created_at: 6.hours.ago)
-
+  test "suggests the newest eligible recipe and ignores cookbooks the user left" do
+    other = cookbooks(:two_personal).recipes.create!(name: "Left", user: @user, import_status: :completed)
+    other.update_column(:created_at, 2.days.ago)
     assert_nil Notifications::ImportFollowUpCampaign.eligible_for(@user)
-  end
 
-  test "ignores a recipe saved too long ago" do
-    saved_recipe(created_at: 20.days.ago)
-
-    assert_nil Notifications::ImportFollowUpCampaign.eligible_for(@user)
-  end
-
-  test "ignores a recipe whose ingredients reached the shopping list" do
-    recipe = saved_recipe
-    @cookbook.shopping_list_items.create!(client_id: "x1", name: "Noodles", source_recipe_id: recipe.id)
-
-    assert_nil Notifications::ImportFollowUpCampaign.eligible_for(@user)
-  end
-
-  test "ignores a recipe the user came back to after importing" do
-    recipe = saved_recipe
-    RecipeEngagement.record_view!(user: @user, recipe: recipe, viewed_at: recipe.created_at + 2.days)
-
-    assert_nil Notifications::ImportFollowUpCampaign.eligible_for(@user)
-  end
-
-  test "still suggests a recipe only viewed during the import itself" do
-    recipe = saved_recipe
-    RecipeEngagement.record_view!(user: @user, recipe: recipe, viewed_at: recipe.created_at + 1.minute)
-
-    assert_not_nil Notifications::ImportFollowUpCampaign.eligible_for(@user)
-  end
-
-  test "ignores a recipe already suggested once" do
-    recipe = saved_recipe
-    RecipeEngagement.mark_suggested!(user: @user, recipe: recipe)
-
-    assert_nil Notifications::ImportFollowUpCampaign.eligible_for(@user)
-  end
-
-  test "ignores a recipe already cooked even though its shopping list items were cleaned up" do
-    recipe = saved_recipe
-    RecipeEngagement.mark_cooked!(recipe: recipe)
-
-    assert_nil Notifications::ImportFollowUpCampaign.eligible_for(@user)
-  end
-
-  test "ignores a recipe already added to the list even though the items were cleaned up" do
-    recipe = saved_recipe
-    RecipeEngagement.mark_added_to_list!(recipe: recipe)
-
-    assert_nil Notifications::ImportFollowUpCampaign.eligible_for(@user)
-  end
-
-  test "ignores a recipe whose import failed" do
-    recipe = saved_recipe
-    recipe.update!(import_status: :failed)
-
-    assert_nil Notifications::ImportFollowUpCampaign.eligible_for(@user)
-  end
-
-  test "ignores a starter recipe" do
-    saved_recipe.update!(starter_recipe_key: "tomato-orzo-v1")
-
-    assert_nil Notifications::ImportFollowUpCampaign.eligible_for(@user)
-  end
-
-  test "ignores a recipe in a cookbook the user is no longer a member of" do
-    other_cookbook = cookbooks(:two_personal)
-    recipe = other_cookbook.recipes.create!(name: "Ramen", user: @user, import_status: :completed)
-    recipe.update_column(:created_at, 3.days.ago)
-
-    assert_nil Notifications::ImportFollowUpCampaign.eligible_for(@user)
-  end
-
-  test "still suggests a recipe in a cookbook the user is still a member of" do
-    recipe = saved_recipe
-
-    candidate = Notifications::ImportFollowUpCampaign.eligible_for(@user)
-
-    assert_equal recipe, candidate.recipe
-  end
-
-  test "prefers the most recently saved eligible recipe" do
     saved_recipe(created_at: 6.days.ago, name: "Older")
     newer = saved_recipe(created_at: 2.days.ago, name: "Newer")
 
-    assert_equal newer, Notifications::ImportFollowUpCampaign.eligible_for(@user).recipe
+    candidate = Notifications::ImportFollowUpCampaign.eligible_for(@user)
+    assert_equal newer, candidate.recipe
+    assert_equal "import_follow_up", candidate.campaign
+    assert_includes candidate.body, "Newer"
+  end
+
+  test "excludes recipes with post-import engagement while allowing import-time views" do
+    recipe = saved_recipe
+    RecipeEngagement.record_view!(user: @user, recipe: recipe, viewed_at: recipe.created_at + 1.minute)
+    assert_equal recipe, Notifications::ImportFollowUpCampaign.eligible_for(@user)&.recipe
+
+    RecipeEngagement.record_view!(user: @user, recipe: recipe, viewed_at: recipe.created_at + 2.days)
+    assert_nil Notifications::ImportFollowUpCampaign.eligible_for(@user)
+
+    [
+      ->(r) { @cookbook.shopping_list_items.create!(client_id: "x1", name: "Noodles", source_recipe_id: r.id) },
+      ->(r) { RecipeEngagement.mark_suggested!(user: @user, recipe: r) },
+      ->(r) { RecipeEngagement.mark_cooked!(recipe: r) },
+      ->(r) { RecipeEngagement.mark_added_to_list!(recipe: r) }
+    ].each_with_index do |engage, i|
+      r = saved_recipe(name: "Engaged #{i}")
+      engage.call(r)
+      assert_nil Notifications::ImportFollowUpCampaign.eligible_for(@user)
+    end
   end
 end

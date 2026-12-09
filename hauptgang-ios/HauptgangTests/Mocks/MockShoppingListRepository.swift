@@ -4,32 +4,16 @@ import SwiftData
 
 @MainActor
 final class MockShoppingListRepository: ShoppingListRepositoryProtocol {
-    var configuredCalled = false
     var items: [PersistedShoppingListItem] = []
-    var addedLocalItems: [[ShoppingListItemCreate]] = []
-    var updatedItems: [(clientId: String, checkedAt: Date?)] = []
-    var deletedClientIds: [String] = []
-    var deleteStaleItemsCalled = false
-    var clearAllCalled = false
     var replaceAllCalled = false
-
-    var categoryHints: [String: ShoppingCategoryHint] = [:]
-
     var shouldThrowOnSave = false
-    var shouldThrowOnGet = false
 
-    func configure(modelContext _: ModelContext) {
-        self.configuredCalled = true
-    }
+    func configure(modelContext _: ModelContext) {}
 
     func getAllItems() throws -> [PersistedShoppingListItem] {
-        if self.shouldThrowOnGet {
-            throw MockShoppingListRepoError.testError
-        }
-        return self.items
+        self.items
     }
 
-    /// Simulates the real repository: prunes orphaned synced items when told to, then upserts.
     func saveItems(_ serverItems: [ShoppingListItemResponse], pruneOrphans: Bool) throws {
         if self.shouldThrowOnSave {
             throw MockShoppingListRepoError.testError
@@ -75,9 +59,8 @@ final class MockShoppingListRepository: ShoppingListRepositoryProtocol {
         if self.shouldThrowOnSave {
             throw MockShoppingListRepoError.testError
         }
-        self.addedLocalItems.append(items)
         for item in items {
-            let persisted = PersistedShoppingListItem(
+            self.items.append(PersistedShoppingListItem(
                 clientId: item.clientId,
                 name: item.name,
                 details: item.details,
@@ -86,20 +69,13 @@ final class MockShoppingListRepository: ShoppingListRepositoryProtocol {
                 category: item.category,
                 canonicalName: item.canonicalName,
                 syncState: .pendingCreate
-            )
-            self.items.append(persisted)
+            ))
         }
     }
 
-    func updateItem(clientId: String, checkedAt: Date?) throws {
-        if self.shouldThrowOnSave {
-            throw MockShoppingListRepoError.testError
-        }
-        self.updatedItems.append((clientId: clientId, checkedAt: checkedAt))
-    }
+    func updateItem(clientId _: String, checkedAt _: Date?) throws {}
 
     func deleteItem(clientId: String) throws {
-        self.deletedClientIds.append(clientId)
         self.items.removeAll { $0.clientId == clientId }
     }
 
@@ -117,22 +93,14 @@ final class MockShoppingListRepository: ShoppingListRepositoryProtocol {
         local.syncState = .synced
     }
 
-    func deleteStaleItems() throws {
-        self.deleteStaleItemsCalled = true
-    }
+    func deleteStaleItems() throws {}
 
     func getPendingCreates() throws -> [PersistedShoppingListItem] {
-        if self.shouldThrowOnGet {
-            throw MockShoppingListRepoError.testError
-        }
-        return self.items.filter { $0.syncState == .pendingCreate }
+        self.items.filter { $0.syncState == .pendingCreate }
     }
 
     func getPendingUpdates() throws -> [PersistedShoppingListItem] {
-        if self.shouldThrowOnGet {
-            throw MockShoppingListRepoError.testError
-        }
-        return self.items.filter { $0.syncState == .pendingUpdate }
+        self.items.filter { $0.syncState == .pendingUpdate }
     }
 
     func replaceAll(with serverItems: [ShoppingListItemResponse]) throws {
@@ -144,12 +112,11 @@ final class MockShoppingListRepository: ShoppingListRepositoryProtocol {
     }
 
     func clearAll() throws {
-        self.clearAllCalled = true
         self.items = []
     }
 
-    func categoryHint(forName name: String) throws -> ShoppingCategoryHint? {
-        self.categoryHints[name.lowercased()]
+    func categoryHint(forName _: String) throws -> ShoppingCategoryHint? {
+        nil
     }
 }
 

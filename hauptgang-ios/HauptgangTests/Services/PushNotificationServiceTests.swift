@@ -1,4 +1,5 @@
 @testable import Hauptgang
+import UserNotifications
 import XCTest
 
 final class PushNotificationServiceTests: XCTestCase {
@@ -18,53 +19,25 @@ final class PushNotificationServiceTests: XCTestCase {
 
     // MARK: - Authorization gating
 
-    func testPromptAsksWhenTheStatusIsUndetermined() async {
-        let authorizer = MockNotificationAuthorizer(status: .notDetermined)
-        let service = self.makeService(authorizer: authorizer)
+    func testPromptForAuthorizationGating() async {
+        let cases: [(UNAuthorizationStatus, Bool, Int, Int)] = [
+            (.notDetermined, true, 1, 1),
+            (.notDetermined, false, 1, 0),
+            (.authorized, true, 0, 1),
+            (.denied, true, 0, 0)
+        ]
 
-        await service.promptForAuthorization()
+        for (status, grants, expectedRequests, expectedRegistrations) in cases {
+            let authorizer = MockNotificationAuthorizer(status: status, grants: grants)
+            let service = self.makeService(authorizer: authorizer)
 
-        let requests = await authorizer.requestCount
-        let registrations = await authorizer.registerCount
-        XCTAssertEqual(requests, 1)
-        XCTAssertEqual(registrations, 1)
-    }
+            await service.promptForAuthorization()
 
-    func testPromptDoesNotRegisterWhenTheUserDeclines() async {
-        let authorizer = MockNotificationAuthorizer(status: .notDetermined, grants: false)
-        let service = self.makeService(authorizer: authorizer)
-
-        await service.promptForAuthorization()
-
-        let requests = await authorizer.requestCount
-        let registrations = await authorizer.registerCount
-        XCTAssertEqual(requests, 1)
-        XCTAssertEqual(registrations, 0)
-    }
-
-    func testPromptOnlyRegistersWhenPermissionIsAlreadyGranted() async {
-        let authorizer = MockNotificationAuthorizer(status: .authorized)
-        let service = self.makeService(authorizer: authorizer)
-
-        await service.promptForAuthorization()
-
-        // iOS shows the dialog once, so an already-answered status must never ask again.
-        let requests = await authorizer.requestCount
-        let registrations = await authorizer.registerCount
-        XCTAssertEqual(requests, 0)
-        XCTAssertEqual(registrations, 1)
-    }
-
-    func testPromptDoesNothingOnceTheUserHasDenied() async {
-        let authorizer = MockNotificationAuthorizer(status: .denied)
-        let service = self.makeService(authorizer: authorizer)
-
-        await service.promptForAuthorization()
-
-        let requests = await authorizer.requestCount
-        let registrations = await authorizer.registerCount
-        XCTAssertEqual(requests, 0)
-        XCTAssertEqual(registrations, 0)
+            let requests = await authorizer.requestCount
+            let registrations = await authorizer.registerCount
+            XCTAssertEqual(requests, expectedRequests)
+            XCTAssertEqual(registrations, expectedRegistrations)
+        }
     }
 
     func testRegisterIfAuthorizedNeverPrompts() async {
@@ -77,26 +50,6 @@ final class PushNotificationServiceTests: XCTestCase {
         let requests = await authorizer.requestCount
         let registrations = await authorizer.registerCount
         XCTAssertEqual(requests, 0)
-        XCTAssertEqual(registrations, 0)
-    }
-
-    func testRegisterIfAuthorizedRegistersForAProvisionalStatus() async {
-        let authorizer = MockNotificationAuthorizer(status: .provisional)
-        let service = self.makeService(authorizer: authorizer)
-
-        await service.registerIfAuthorized()
-
-        let registrations = await authorizer.registerCount
-        XCTAssertEqual(registrations, 1)
-    }
-
-    func testAThrownRequestDoesNotRegister() async {
-        let authorizer = MockNotificationAuthorizer(status: .notDetermined, throwsOnRequest: true)
-        let service = self.makeService(authorizer: authorizer)
-
-        await service.promptForAuthorization()
-
-        let registrations = await authorizer.registerCount
         XCTAssertEqual(registrations, 0)
     }
 

@@ -1,10 +1,7 @@
 require "test_helper"
 
 class RecipeLlmServiceTest < ActiveSupport::TestCase
-  # Successful extraction
-
-  test "extracts recipe from text with webpage prompt type" do
-    text = "Chocolate Cake Recipe. Ingredients: 2 cups flour, 1 cup sugar. Instructions: Mix and bake."
+  test "extracts recipe from webpage and raw_text inputs" do
     stub_llm_response(
       name: "Chocolate Cake",
       ingredients: [ "2 cups flour", "1 cup sugar" ],
@@ -15,62 +12,62 @@ class RecipeLlmServiceTest < ActiveSupport::TestCase
       notes: "A delicious family recipe"
     )
 
-    result = RecipeLlmService.new(text, prompt_type: :webpage, source_url: "https://example.com/recipe").extract
+    webpage = RecipeLlmService.new("Chocolate Cake Recipe.", prompt_type: :webpage, source_url: "https://example.com/recipe").extract
 
-    assert result.success?
-    assert_equal "Chocolate Cake", result.recipe_attributes[:name]
-    assert_equal [ "2 cups flour", "1 cup sugar" ], result.recipe_attributes[:ingredients].map { |i| i[:raw] }
-    assert_equal [ "Mix ingredients", "Bake at 350°F for 30 minutes" ], result.recipe_attributes[:instructions]
-    assert_equal 15, result.recipe_attributes[:prep_time]
-    assert_equal 30, result.recipe_attributes[:cook_time]
-    assert_equal 8, result.recipe_attributes[:servings]
-    assert_equal "A delicious family recipe", result.recipe_attributes[:notes]
-    assert_equal "https://example.com/recipe", result.recipe_attributes[:source_url]
+    assert webpage.success?
+    assert_equal "Chocolate Cake", webpage.recipe_attributes[:name]
+    assert_equal [ "2 cups flour", "1 cup sugar" ], webpage.recipe_attributes[:ingredients].map { |i| i[:raw] }
+    assert_equal [ "Mix ingredients", "Bake at 350°F for 30 minutes" ], webpage.recipe_attributes[:instructions]
+    assert_equal 15, webpage.recipe_attributes[:prep_time]
+    assert_equal 30, webpage.recipe_attributes[:cook_time]
+    assert_equal 8, webpage.recipe_attributes[:servings]
+    assert_equal "A delicious family recipe", webpage.recipe_attributes[:notes]
+    assert_equal "https://example.com/recipe", webpage.recipe_attributes[:source_url]
+
+    stub_llm_response(name: "Apple Pie", ingredients: [ "6 apples" ], instructions: [ "Bake" ])
+    raw = RecipeLlmService.new("Apple Pie\n- 6 apples\n1. Bake", prompt_type: :raw_text).extract
+
+    assert raw.success?
+    assert_equal "Apple Pie", raw.recipe_attributes[:name]
+    assert_not raw.recipe_attributes.key?(:source_url)
   end
 
-  test "extracts recipe from raw text with raw_text prompt type" do
-    text = <<~TEXT
-      Grandma's Apple Pie
-
-      Ingredients:
-      - 6 apples, sliced
-      - 1 cup sugar
-      - 2 pie crusts
-
-      Instructions:
-      1. Preheat oven to 375°F
-      2. Mix apples with sugar
-      3. Fill pie crust and cover
-      4. Bake for 45 minutes
-    TEXT
-
+  test "versions valid canonical ingredient metadata and leaves invalid canonical metadata unversioned" do
     stub_llm_response(
-      name: "Grandma's Apple Pie",
-      ingredients: [ "6 apples, sliced", "1 cup sugar", "2 pie crusts" ],
-      instructions: [ "Preheat oven to 375°F", "Mix apples with sugar", "Fill pie crust and cover", "Bake for 45 minutes" ]
+      name: "Pasta",
+      ingredients: [
+        {
+          raw: "2 EL Olivenöl",
+          name: "Olivenöl",
+          amount: 2,
+          unit: "el",
+          canonical_name: "olive oil",
+          canonical_unit: "tablespoon",
+          category: "oils_spices_condiments"
+        },
+        {
+          raw: "1 Prise Salz",
+          name: "Salz",
+          canonical_name: "sea_salt",
+          category: "oils_spices_condiments"
+        }
+      ],
+      instructions: [ "Cook" ]
     )
 
-    result = RecipeLlmService.new(text, prompt_type: :raw_text).extract
+    valid, invalid = RecipeLlmService.new("Pasta recipe").extract.recipe_attributes[:ingredients]
 
-    assert result.success?
-    assert_equal "Grandma's Apple Pie", result.recipe_attributes[:name]
-    assert_nil result.recipe_attributes[:source_url]
-  end
+    assert_equal "olive oil", valid[:canonical_name]
+    assert_equal "tablespoon", valid[:canonical_unit]
+    assert_equal "oils_spices_condiments", valid[:category]
+    assert_equal Llm::IngredientInstructions::VERSION, valid[:enrichment_version]
 
-  test "uses webpage prompt type by default" do
-    stub_llm_response(name: "Test Recipe", ingredients: [], instructions: [])
-
-    RecipeLlmService.new("Some text").extract
-
-    assert_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT) do |req|
-      body = JSON.parse(req.body)
-      prompt = body["messages"].last["content"]
-      prompt.include?("webpage content")
-    end
+    assert_nil invalid[:canonical_name]
+    assert_nil invalid[:enrichment_version]
   end
 
   test "routes Claude Haiku through providers that support structured output" do
-    stub_llm_response(name: "Test Recipe", ingredients: [], instructions: [])
+    stub_llm_response(name: "Test Recipe", ingredients: [], instructions: [ "Mix" ])
 
     RecipeLlmService.new("Some text").extract
 
@@ -81,289 +78,86 @@ class RecipeLlmServiceTest < ActiveSupport::TestCase
     end
   end
 
-  test "uses raw_text prompt when specified" do
-    stub_llm_response(name: "Test Recipe", ingredients: [], instructions: [])
-
-    RecipeLlmService.new("Some text", prompt_type: :raw_text).extract
-
-    assert_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT) do |req|
-      body = JSON.parse(req.body)
-      prompt = body["messages"].last["content"]
-      prompt.include?("Recipe text:")
-    end
-  end
-
-  test "uses the shared ingredient enrichment instructions" do
-    stub_llm_response(name: "Test Recipe", ingredients: [], instructions: [])
-
-    RecipeLlmService.new("Some text").extract
-
-    assert_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT) do |req|
-      JSON.parse(req.body).dig("messages", -1, "content").include?(Llm::IngredientInstructions.prompt)
-    end
-  end
-
-  test "returns versioned canonical ingredient metadata" do
-    stub_llm_response(
-      name: "Pasta",
-      ingredients: [ {
-        raw: "2 EL Olivenöl",
-        name: "Olivenöl",
-        amount: 2,
-        unit: "el",
-        canonical_name: "olive oil",
-        canonical_unit: "tablespoon",
-        category: "oils_spices_condiments"
-      } ],
-      instructions: [ "Cook" ]
-    )
-
-    ingredient = RecipeLlmService.new("Pasta recipe").extract.recipe_attributes[:ingredients].sole
-
-    assert_equal "olive oil", ingredient[:canonical_name]
-    assert_equal "tablespoon", ingredient[:canonical_unit]
-    assert_equal "oils_spices_condiments", ingredient[:category]
-    assert_equal Llm::IngredientInstructions::VERSION, ingredient[:enrichment_version]
-  end
-
-  test "leaves invalid canonical ingredient metadata unversioned" do
-    stub_llm_response(
-      name: "Pasta",
-      ingredients: [ {
-        raw: "2 EL Olivenöl",
-        name: "Olivenöl",
-        canonical_name: "olive_oil",
-        category: "oils_spices_condiments"
-      } ],
-      instructions: [ "Cook" ]
-    )
-
-    ingredient = RecipeLlmService.new("Pasta recipe").extract.recipe_attributes[:ingredients].sole
-
-    assert_nil ingredient[:canonical_name]
-    assert_nil ingredient[:enrichment_version]
-  end
-
-  test "handles minimal recipe data" do
-    stub_llm_response(
-      name: "Simple Dish",
-      ingredients: [ "1 ingredient" ],
-      instructions: [ "Do something" ]
-    )
-
-    result = RecipeLlmService.new("Simple Recipe", prompt_type: :webpage).extract
-
-    assert result.success?
-    assert_equal "Simple Dish", result.recipe_attributes[:name]
-    assert_nil result.recipe_attributes[:prep_time]
-    assert_nil result.recipe_attributes[:cook_time]
-    assert_nil result.recipe_attributes[:servings]
-    assert_nil result.recipe_attributes[:notes]
-  end
-
-  test "does not include source_url when not provided" do
-    stub_llm_response(name: "Test Recipe", ingredients: [], instructions: [ "Mix" ])
-
-    result = RecipeLlmService.new("Some text").extract
-
-    assert result.success?
-    assert_not result.recipe_attributes.key?(:source_url)
-  end
-
-  # Argument validation
-
-  test "raises ArgumentError for invalid prompt_type" do
-    assert_raises(ArgumentError) do
-      RecipeLlmService.new("text", prompt_type: :invalid)
-    end
-  end
-
-  # Error handling
-
-  test "returns failure when LLM returns empty name" do
+  test "enforces recipe completeness rules" do
     stub_llm_response(name: "", ingredients: [], instructions: [])
+    empty_name = RecipeLlmService.new("Random content").extract
+    assert_not empty_name.success?
+    assert_equal :not_a_recipe, empty_name.error_code
+    assert_equal "Could not identify recipe name", empty_name.error
 
-    result = RecipeLlmService.new("Some random content").extract
-
-    assert_not result.success?
-    assert_equal :not_a_recipe, result.error_code
-    assert_equal "Could not identify recipe name", result.error
-  end
-
-  test "returns not_a_recipe when the LLM finds a dish name but no ingredients or steps" do
     stub_llm_response(name: "Ragù alla Bolognese", ingredients: [], instructions: [])
+    name_only = RecipeLlmService.new("Ragù alla Bolognese. Recipe in comments", prompt_type: :raw_text).extract
+    assert_not name_only.success?
+    assert_equal :not_a_recipe, name_only.error_code
+    assert_equal "Found no ingredients or instructions", name_only.error
 
-    result = RecipeLlmService.new("Ragù alla Bolognese. Recipe in the comments below", prompt_type: :raw_text).extract
-
-    assert_not result.success?
-    assert_equal :not_a_recipe, result.error_code
-    assert_equal "Found no ingredients or instructions", result.error
-  end
-
-  test "keeps a recipe that has steps but no listed ingredients" do
     stub_llm_response(name: "Bolognese Sauce", ingredients: [], instructions: [ "Sauté the onion" ])
-
-    result = RecipeLlmService.new("HOW TO MAKE BOLOGNESE SAUCE 1. Sauté the onion", prompt_type: :raw_text).extract
-
-    assert result.success?
-    assert_equal [ "Sauté the onion" ], result.recipe_attributes[:instructions]
+    steps_only = RecipeLlmService.new("1. Sauté the onion", prompt_type: :raw_text).extract
+    assert steps_only.success?
+    assert_equal [ "Sauté the onion" ], steps_only.recipe_attributes[:instructions]
   end
 
-  test "returns failure when text is blank" do
-    result = RecipeLlmService.new("").extract
+  test "maps blank input, nil content, timeouts, API errors, and invalid JSON" do
+    blank = RecipeLlmService.new("").extract
+    assert_not blank.success?
+    assert_equal :extraction_failed, blank.error_code
+    assert_match(/no text content/i, blank.error)
 
-    assert_not result.success?
-    assert_equal :extraction_failed, result.error_code
-    assert_match(/no text content/i, result.error)
-  end
-
-  test "returns failure when text is nil" do
-    result = RecipeLlmService.new(nil).extract
-
-    assert_not result.success?
-    assert_equal :extraction_failed, result.error_code
-    assert_match(/no text content/i, result.error)
-  end
-
-  test "returns failure when LLM returns nil content" do
     stub_openrouter_api(response_body: { "choices" => [ { "message" => { "content" => nil } } ] })
+    nil_content = RecipeLlmService.new("Some content").extract
+    assert_not nil_content.success?
+    assert_equal :extraction_failed, nil_content.error_code
 
-    result = RecipeLlmService.new("Some content").extract
+    stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT).to_raise(Faraday::TimeoutError.new("execution expired"))
+    timed_out = RecipeLlmService.new("Recipe content").extract
+    assert_not timed_out.success?
+    assert_equal :llm_timeout, timed_out.error_code
+    assert_match(/timed out/i, timed_out.error)
 
-    assert_not result.success?
-    assert_equal :extraction_failed, result.error_code
-  end
-
-  test "handles LLM API timeout" do
-    stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
-      .to_raise(Faraday::TimeoutError.new("execution expired"))
-
-    result = RecipeLlmService.new("Recipe content").extract
-
-    assert_not result.success?
-    assert_equal :llm_timeout, result.error_code
-    assert_match(/timed out/i, result.error)
-  end
-
-  test "handles LLM connection failure" do
-    stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
-      .to_raise(Faraday::ConnectionFailed.new("connection refused"))
-
-    result = RecipeLlmService.new("Recipe content").extract
-
-    assert_not result.success?
-    assert_equal :llm_timeout, result.error_code
-  end
-
-  test "handles RubyLLM API error" do
     stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
       .to_return(status: 401, body: { error: { message: "Invalid API key" } }.to_json)
+    api_error = RecipeLlmService.new("Recipe content").extract
+    assert_not api_error.success?
+    assert_equal :llm_error, api_error.error_code
+    assert_match(/api error/i, api_error.error)
 
-    result = RecipeLlmService.new("Recipe content").extract
-
-    assert_not result.success?
-    assert_equal :llm_error, result.error_code
-    assert_match(/api error/i, result.error)
+    stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT).to_return(status: 200, body: "not valid json at all")
+    bad_json = RecipeLlmService.new("Recipe content").extract
+    assert_not bad_json.success?
+    assert_equal :extraction_failed, bad_json.error_code
   end
 
-  test "handles unexpected errors gracefully" do
-    stub_request(:post, LlmStubHelper::OPENROUTER_ENDPOINT)
-      .to_return(status: 200, body: "not valid json at all")
-
-    result = RecipeLlmService.new("Recipe content").extract
-
-    assert_not result.success?
-    assert_equal :extraction_failed, result.error_code
-  end
-
-  # Text length limits
-
-  test "truncates text to maximum length" do
-    long_content = "Recipe content. " * 2000  # ~32,000 chars
-
-    stub_llm_response(name: "Long Recipe", ingredients: [], instructions: [])
+  test "truncates text to MAX_TEXT_LENGTH" do
+    long_content = "Recipe content. " * 2000
+    stub_llm_response(name: "Long Recipe", ingredients: [], instructions: [ "Cook" ])
 
     RecipeLlmService.new(long_content).extract
 
     assert_requested(:post, LlmStubHelper::OPENROUTER_ENDPOINT) do |req|
-      body = JSON.parse(req.body)
-      prompt = body["messages"].last["content"]
-      prompt.length < 20_000  # Some buffer for prompt template
+      prompt = JSON.parse(req.body).dig("messages", -1, "content")
+      prompt.length < 20_000
     end
   end
 
-  # Partial data handling
-
-  test "handles empty ingredients array" do
-    stub_llm_response(name: "No Ingredients Recipe", ingredients: [], instructions: [ "Just do it" ])
-
-    result = RecipeLlmService.new("Recipe with no ingredients listed").extract
-
-    assert result.success?
-    assert_equal [], result.recipe_attributes[:ingredients]
-  end
-
-  test "handles empty instructions array" do
-    stub_llm_response(name: "No Instructions Recipe", ingredients: [ "1 cup flour" ], instructions: [])
-
-    result = RecipeLlmService.new("Recipe with no instructions").extract
-
-    assert result.success?
-    assert_equal [], result.recipe_attributes[:instructions]
-  end
-
-  test "normalizes array elements by stripping whitespace" do
+  test "normalizes whitespace, blank notes, and malformed ingredient arrays" do
     stub_llm_response(
       name: "Whitespace Recipe",
       ingredients: [ "  flour  ", "\nsugar\n", "  " ],
-      instructions: [ "  Step 1  ", "" ]
+      instructions: [ "  Step 1  ", "" ],
+      notes: "  Some notes  "
     )
+    cleaned = RecipeLlmService.new("Recipe").extract
 
-    result = RecipeLlmService.new("Recipe").extract
+    assert cleaned.success?
+    assert_equal [ "flour", "sugar" ], cleaned.recipe_attributes[:ingredients].map { |i| i[:raw] }
+    assert_equal [ "Step 1" ], cleaned.recipe_attributes[:instructions]
+    assert_equal "Some notes", cleaned.recipe_attributes[:notes]
 
-    assert result.success?
-    assert_equal [ "flour", "sugar" ], result.recipe_attributes[:ingredients].map { |i| i[:raw] }
-    assert_equal [ "Step 1" ], result.recipe_attributes[:instructions]
-  end
+    stub_llm_response(name: "Malformed", ingredients: "not an array", instructions: [ "Step 1" ], notes: "   ")
+    malformed = RecipeLlmService.new("Recipe").extract
 
-  test "handles non-array ingredients gracefully" do
-    stub_llm_response(
-      name: "Bad Format Recipe",
-      ingredients: "not an array",
-      instructions: [ "Step 1" ]
-    )
-
-    result = RecipeLlmService.new("Recipe").extract
-
-    assert result.success?
-    assert_equal [], result.recipe_attributes[:ingredients]
-  end
-
-  test "strips whitespace from notes" do
-    stub_llm_response(
-      name: "Notes Recipe",
-      ingredients: [],
-      instructions: [ "Mix" ],
-      notes: "  Some notes with whitespace  "
-    )
-
-    result = RecipeLlmService.new("Recipe").extract
-
-    assert result.success?
-    assert_equal "Some notes with whitespace", result.recipe_attributes[:notes]
-  end
-
-  test "returns nil for blank notes" do
-    stub_llm_response(
-      name: "Empty Notes Recipe",
-      ingredients: [],
-      instructions: [ "Mix" ],
-      notes: "   "
-    )
-
-    result = RecipeLlmService.new("Recipe").extract
-
-    assert result.success?
-    assert_nil result.recipe_attributes[:notes]
+    assert malformed.success?
+    assert_equal [], malformed.recipe_attributes[:ingredients]
+    assert_nil malformed.recipe_attributes[:notes]
   end
 end

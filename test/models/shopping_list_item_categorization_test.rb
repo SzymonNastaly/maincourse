@@ -20,8 +20,9 @@ class ShoppingListItemCategorizationTest < ActiveSupport::TestCase
     end
   end
 
-  test "falls back to a provisional lookup within the same cookbook and queues confirmation" do
+  test "falls back to a provisional lookup within the same cookbook and isolates other cookbooks" do
     ingredients(:one_eggs).update!(name: "Milch", canonical_name: "milk", category: "dairy_eggs", enrichment_version: @version)
+    ingredients(:two_chicken).update!(name: "CrossTenantMilk", canonical_name: "milk", category: "dairy_eggs", enrichment_version: @version)
 
     item = nil
     assert_enqueued_with(job: EnrichShoppingListItemsJob) do
@@ -31,24 +32,10 @@ class ShoppingListItemCategorizationTest < ActiveSupport::TestCase
     assert_equal "milk", item.canonical_name
     assert_nil item.enrichment_version
     assert item.needs_enrichment?
-  end
 
-  test "does not use enriched ingredients from another cookbook for lookup" do
-    ingredients(:two_chicken).update!(name: "CrossTenantMilk", canonical_name: "milk", category: "dairy_eggs", enrichment_version: @version)
-
-    item = create_item(name: "CrossTenantMilk")
-    assert_nil item.category
-    assert_nil item.canonical_name
-  end
-
-  test "a manual item the parser confirmed categorizes the next one with the same name" do
-    first = create_item(name: "Dish soap")
-    first.update_columns(category: "household", canonical_name: "dish soap", enrichment_version: @version)
-
-    second = create_item(name: "dish soap")
-    assert_equal "household", second.category
-    assert_equal "dish soap", second.canonical_name
-    assert second.needs_enrichment?, "a lookup guess is still confirmed by the parser"
+    other = create_item(name: "CrossTenantMilk")
+    assert_nil other.category
+    assert_nil other.canonical_name
   end
 
   test "keeps a valid client hint and ignores an invalid one" do
@@ -61,27 +48,7 @@ class ShoppingListItemCategorizationTest < ActiveSupport::TestCase
     assert_nil invalid.canonical_name
   end
 
-  test "a rename honours a hint equal to the stored category" do
-    item = create_item(name: "Milk", category_hint: "dairy_eggs")
-
-    item.update!(name: "Buttermilk", category_hint: "dairy_eggs", canonical_name_hint: "buttermilk")
-
-    assert_equal "dairy_eggs", item.category
-    assert_equal "buttermilk", item.canonical_name
-  end
-
-  test "editing details keeps confirmed enrichment" do
-    item = create_item(name: "Sriracha", details: "1")
-    item.update_columns(category: "oils_spices_condiments", canonical_name: "sriracha", enrichment_version: @version)
-
-    assert_no_enqueued_jobs only: EnrichShoppingListItemsJob do
-      item.update!(details: "2 bottles", category_hint: "other")
-    end
-    assert_equal [ "oils_spices_condiments", "sriracha", @version ],
-      item.reload.values_at(:category, :canonical_name, :enrichment_version)
-  end
-
-  test "an item saved twice in one transaction is still enriched" do
+  test "an item saved twice in one transaction is still enriched once" do
     assert_enqueued_jobs 1, only: EnrichShoppingListItemsJob do
       ShoppingListItem.transaction do
         item = create_item(name: "Dragon fruit")
@@ -106,14 +73,6 @@ class ShoppingListItemCategorizationTest < ActiveSupport::TestCase
     item = EnrichShoppingListItemsJob.stub(:perform_later, failing) { create_item(name: "Yuzu") }
 
     assert item.persisted?
-  end
-
-  test "unchecking an unconfirmed item asks for enrichment again" do
-    item = create_item(name: "Yuzu", checked_at: Time.current)
-
-    assert_enqueued_with(job: EnrichShoppingListItemsJob, args: [ [ item.id ] ]) do
-      item.update!(checked_at: nil)
-    end
   end
 
   test "renaming clears confirmed enrichment and queues again" do

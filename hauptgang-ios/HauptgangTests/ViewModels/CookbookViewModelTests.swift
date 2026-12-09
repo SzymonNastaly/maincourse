@@ -9,22 +9,16 @@ struct CookbookViewModelTests {
         ])
     }
 
-    private func makeSharedCookbook(
-        id: Int = 2,
-        ownerId: Int = 100,
-        ownerEmail: String = "me@example.com",
-        collaboratorId: Int = 200,
-        collaboratorEmail: String = "friend@example.com"
-    ) -> Cookbook {
+    private func makeSharedCookbook(id: Int = 2) -> Cookbook {
         Cookbook(id: id, name: "Family Recipes", personal: false, recipeCount: 3, members: [
-            CookbookMember(id: ownerId, email: ownerEmail, role: "owner"),
-            CookbookMember(id: collaboratorId, email: collaboratorEmail, role: "collaborator")
+            CookbookMember(id: 100, email: "me@example.com", role: "owner"),
+            CookbookMember(id: 200, email: "friend@example.com", role: "collaborator")
         ])
     }
 
     @Test func delayedCancelledRefreshCannotApplyToAnotherAccount() async {
         let gate = HeldCookbookResponse()
-        let service = MockCookbookService()
+        let service = StubCookbookService()
         service.fetchHandler = { await gate.fetch() }
         let viewModel = CookbookViewModel(service: service)
         viewModel.configure(userId: 1)
@@ -39,162 +33,61 @@ struct CookbookViewModelTests {
         #expect(viewModel.activeCookbook == nil)
     }
 
-    // MARK: - isSharedCookbookOwner
-
-    @Test func isSharedCookbookOwner_trueWhenCurrentUserIsOwner() async {
-        let mock = MockCookbookService()
-        mock.cookbooksToReturn = [self.makePersonalCookbook(), self.makeSharedCookbook(ownerId: 100)]
-
-        let vm = CookbookViewModel(service: mock)
-        vm.configure(userId: 100)
-        await vm.loadCookbooks()
-
-        #expect(vm.isSharedCookbookOwner == true)
-    }
-
-    @Test func isSharedCookbookOwner_falseWhenCurrentUserIsCollaborator() async {
-        let mock = MockCookbookService()
-        mock.cookbooksToReturn = [
-            self.makePersonalCookbook(),
-            self.makeSharedCookbook(ownerId: 100, collaboratorId: 200)
-        ]
-
-        let vm = CookbookViewModel(service: mock)
-        vm.configure(userId: 200)
-        await vm.loadCookbooks()
-
-        #expect(vm.isSharedCookbookOwner == false)
-    }
-
-    @Test func isSharedCookbookOwner_falseWhenNoSharedCookbook() async {
-        let mock = MockCookbookService()
-        mock.cookbooksToReturn = [self.makePersonalCookbook()]
-
-        let vm = CookbookViewModel(service: mock)
-        vm.configure(userId: 100)
-        await vm.loadCookbooks()
-
-        #expect(vm.isSharedCookbookOwner == false)
-    }
-
-    @Test func isSharedCookbookOwner_falseWhenNotConfigured() async {
-        let mock = MockCookbookService()
-        mock.cookbooksToReturn = [self.makePersonalCookbook(), self.makeSharedCookbook()]
-
-        let vm = CookbookViewModel(service: mock)
-        // No configure() call
-        await vm.loadCookbooks()
-
-        #expect(vm.isSharedCookbookOwner == false)
-    }
-
-    // MARK: - loadCookbooks defaults
-
-    @Test func loadCookbooks_prefersSharedCookbookAsDefault() async {
-        // Reset CookbookContext so no saved selection interferes
-        await CookbookContext.shared.reset()
-
-        let mock = MockCookbookService()
-        let personal = self.makePersonalCookbook()
-        let shared = self.makeSharedCookbook()
-        mock.cookbooksToReturn = [personal, shared]
-
-        let vm = CookbookViewModel(service: mock)
-        vm.configure(userId: 100)
-        await vm.loadCookbooks()
-
-        #expect(vm.activeCookbook?.id == shared.id)
-    }
-
-    @Test func loadCookbooks_fallsBackToPersonalWhenNoShared() async {
-        let mock = MockCookbookService()
-        let personal = self.makePersonalCookbook()
-        mock.cookbooksToReturn = [personal]
-
-        let vm = CookbookViewModel(service: mock)
-        vm.configure(userId: 100)
-        await vm.loadCookbooks()
-
-        #expect(vm.activeCookbook?.id == personal.id)
-    }
-
-    // MARK: - handleForbidden
-
     @Test func handleForbidden_resetsToPersonalCookbook() async {
         // Reset CookbookContext so no saved selection interferes
         await CookbookContext.shared.reset()
 
-        let mock = MockCookbookService()
+        let service = StubCookbookService()
         let personal = self.makePersonalCookbook()
         let shared = self.makeSharedCookbook()
-        mock.cookbooksToReturn = [personal, shared]
+        service.cookbooksToReturn = [personal, shared]
 
-        let vm = CookbookViewModel(service: mock)
+        let vm = CookbookViewModel(service: service)
         vm.configure(userId: 100)
         await vm.loadCookbooks()
 
         #expect(vm.activeCookbook?.id == shared.id)
 
         // Simulate being kicked — now only personal is returned
-        mock.cookbooksToReturn = [personal]
+        service.cookbooksToReturn = [personal]
         await vm.handleForbidden()
 
         #expect(vm.activeCookbook?.id == personal.id)
         #expect(vm.cookbooks.count == 1)
     }
+}
 
-    // MARK: - setActiveCookbook
+private final class StubCookbookService: CookbookServiceProtocol, @unchecked Sendable {
+    var cookbooksToReturn: [Cookbook] = []
+    var fetchHandler: (@Sendable () async throws -> [Cookbook])?
 
-    @Test func setActiveCookbook_returnsFalseForSameCookbook() async {
-        let mock = MockCookbookService()
-        let personal = self.makePersonalCookbook()
-        mock.cookbooksToReturn = [personal]
-
-        let vm = CookbookViewModel(service: mock)
-        vm.configure(userId: 100)
-        await vm.loadCookbooks()
-
-        let changed = await vm.setActiveCookbook(personal)
-        #expect(changed == false)
+    func fetchCookbooks() async throws -> [Cookbook] {
+        if let fetchHandler {
+            return try await fetchHandler()
+        }
+        return self.cookbooksToReturn
     }
 
-    @Test func setActiveCookbook_returnsTrueForDifferentCookbook() async {
-        // Reset CookbookContext so loadCookbooks defaults to shared
-        await CookbookContext.shared.reset()
-
-        let mock = MockCookbookService()
-        let personal = self.makePersonalCookbook()
-        let shared = self.makeSharedCookbook()
-        mock.cookbooksToReturn = [personal, shared]
-
-        let vm = CookbookViewModel(service: mock)
-        vm.configure(userId: 100)
-        await vm.loadCookbooks()
-
-        // Active should be shared (default preference), switching to personal should return true
-        let changed = await vm.setActiveCookbook(personal)
-        #expect(changed == true)
-        #expect(vm.activeCookbook?.id == personal.id)
+    func createCookbook(name _: String, movePersonalRecipes _: Bool) async throws -> Cookbook {
+        throw APIError.invalidResponse
     }
 
-    // MARK: - reset
+    func deleteCookbook(id _: Int) async throws {}
+    func leaveCookbook(id _: Int) async throws {}
 
-    @Test func reset_clearsAllState() async {
-        let mock = MockCookbookService()
-        mock.cookbooksToReturn = [self.makePersonalCookbook(), self.makeSharedCookbook()]
-
-        let vm = CookbookViewModel(service: mock)
-        vm.configure(userId: 100)
-        await vm.loadCookbooks()
-
-        #expect(vm.cookbooks.count == 2)
-
-        await vm.reset()
-
-        #expect(vm.cookbooks.isEmpty)
-        #expect(vm.activeCookbook == nil)
-        #expect(vm.isSharedCookbookOwner == false)
+    func createInvitation(cookbookId _: Int) async throws -> CookbookInvitationResponse {
+        throw APIError.invalidResponse
     }
+
+    func fetchInvitationPreview(token _: String) async throws -> CookbookInvitationPreview {
+        throw APIError.invalidResponse
+    }
+
+    func acceptInvitation(token _: String) async throws -> CookbookInvitationAcceptResponse {
+        throw APIError.invalidResponse
+    }
+
+    func rejectInvitation(token _: String) async throws {}
 }
 
 private actor HeldCookbookResponse {

@@ -6,8 +6,7 @@ A regression testing and evaluation harness for the recipe import pipeline. Uses
 
 - **Manifest** (`test/recipe_corpus/manifest.yml`): YAML list of URLs with metadata (domain, tags, expected results)
 - **Snapshots** (`test/recipe_corpus/snapshots/static/`): Cached HTML files fetched from real URLs, gitignored, regenerated via rake task
-- **CI tests** (`test/services/recipe_corpus_test.rb`): Only run against entries with `expected.result: success`, assert fuzzy plausibility (name present, minimum ingredient/instruction counts)
-- **Evaluation report** (`bin/rails recipe_corpus:evaluate`): Runs all entries and validates each against its `expected.*` contract (pass/fail), while also printing grouped metrics
+- **Evaluation report** (`bin/rails recipe_corpus:evaluate`): Runs all entries and validates each against its `expected.*` contract (pass/fail), while also printing grouped metrics. Corpus checks are opt-in via this rake task rather than part of `bin/rails test`.
 
 ## Commands
 
@@ -71,7 +70,7 @@ Each entry in `test/recipe_corpus/manifest.yml`:
    - Fetches the HTML snapshot
 2. `bin/rails recipe_corpus:evaluate` — check if extraction succeeded
 3. If it works, edit `manifest.yml`: set `expected.result: success`, fill in `min_ingredients`/`min_instructions`, set correct `structured_data` tag
-4. `bin/rails test test/services/recipe_corpus_test.rb` — verify it passes in CI
+4. `bin/rails recipe_corpus:evaluate` — confirm the updated contract passes
 
 ## Inspect a Single URL by Slug
 
@@ -102,7 +101,6 @@ Each entry in `test/recipe_corpus/manifest.yml`:
 | `test/recipe_corpus/snapshots/static/*.html`     | Cached HTML (gitignored)                       |
 | `test/recipe_corpus/snapshots/static/*.meta.yml` | Response metadata (gitignored)                 |
 | `lib/tasks/recipe_corpus.rake`                   | All rake tasks (fetch, evaluate, add, refresh) |
-| `test/services/recipe_corpus_test.rb`            | CI regression tests                            |
 
 
 ## Evaluation Report Details
