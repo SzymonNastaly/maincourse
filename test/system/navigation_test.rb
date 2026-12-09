@@ -41,10 +41,7 @@ class NavigationTest < ApplicationSystemTestCase
     CookbookMembership.create!(cookbook: shared, user: @user, role: :owner)
 
     visit recipes_path
-    wait_for_stimulus("[data-testid=cookbook-switcher-trigger]")
-    find("[data-testid=cookbook-switcher-trigger]").click
-
-    assert_selector "#cookbook-switcher[open]"
+    open_dialog("[data-testid=cookbook-switcher-trigger]", "#cookbook-switcher")
     find("[data-testid=switch-cookbook-#{cookbooks(:one_personal).id}]").click
 
     assert_text "Now showing My Recipes"

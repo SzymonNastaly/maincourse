@@ -45,10 +45,7 @@ class RecipesTest < ApplicationSystemTestCase
 
   test "the add-to-list dialog counts only the ticked ingredients" do
     visit recipe_path(@recipe)
-    wait_for_stimulus("[data-testid=add-all-to-list]")
-    find("[data-testid=add-all-to-list]").click
-
-    assert_selector "#add-to-list[open]"
+    open_dialog("[data-testid=add-all-to-list]", "#add-to-list")
     assert_button "Add 4"
 
     # Ticking only moves the count once list-review is listening for the change.
@@ -68,10 +65,7 @@ class RecipesTest < ApplicationSystemTestCase
     salt.update!(name: "Salz", raw: "Salz nach Geschmack", canonical_name: "salt")
 
     visit recipe_path(@recipe)
-    wait_for_stimulus("[data-testid=add-all-to-list]")
-    find("[data-testid=add-all-to-list]").click
-
-    assert_selector "#add-to-list[open]"
+    open_dialog("[data-testid=add-all-to-list]", "#add-to-list")
     assert_text "Common staples are excluded by default. Include anything you need."
     salt_checkbox = find("input[type=checkbox][aria-label='Add Salz']")
     assert_not salt_checkbox.checked?
@@ -92,8 +86,7 @@ class RecipesTest < ApplicationSystemTestCase
     end
 
     visit recipe_path(@recipe)
-    wait_for_stimulus("[data-testid=add-all-to-list]")
-    find("[data-testid=add-all-to-list]").click
+    open_dialog("[data-testid=add-all-to-list]", "#add-to-list")
 
     assert_selector "#add-to-list[open] input[type=checkbox]:not(:checked)", count: 4
     assert_button "Add 0", disabled: true
@@ -104,8 +97,7 @@ class RecipesTest < ApplicationSystemTestCase
     existing_ids = @recipe.cookbook.shopping_list_items.ids
 
     visit recipe_path(@recipe)
-    wait_for_stimulus("[data-testid=add-all-to-list]")
-    find("[data-testid=add-all-to-list]").click
+    open_dialog("[data-testid=add-all-to-list]", "#add-to-list")
     wait_for_stimulus("#add-to-list [data-controller~=list-review]")
 
     find("[data-testid=confirm-add-to-list]").click
@@ -127,8 +119,7 @@ class RecipesTest < ApplicationSystemTestCase
     oldest.update!(created_at: 35.hours.ago)
 
     visit recipe_path(@recipe)
-    wait_for_stimulus("[data-testid=add-all-to-list]")
-    find("[data-testid=add-all-to-list]").click
+    open_dialog("[data-testid=add-all-to-list]", "#add-to-list")
     wait_for_stimulus("#add-to-list [data-controller~=list-review]")
 
     add_time = oldest.created_at.to_f * 1000 + 36.hours.in_milliseconds + 1
@@ -143,8 +134,7 @@ class RecipesTest < ApplicationSystemTestCase
     oldest.update!(created_at: 37.hours.ago)
 
     visit recipe_path(@recipe)
-    wait_for_stimulus("[data-testid=add-all-to-list]")
-    find("[data-testid=add-all-to-list]").click
+    open_dialog("[data-testid=add-all-to-list]", "#add-to-list")
     wait_for_stimulus("#add-to-list [data-controller~=list-review]")
     find("[data-testid=confirm-add-to-list]").click
 

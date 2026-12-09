@@ -20,8 +20,7 @@ class WebLocalizationSystemTest < ApplicationSystemTestCase
     assert_text "1,8 g"
     assert_text "Portionen (×1,5)"
 
-    find("[data-testid=add-all-to-list]").click
-    assert_selector "#add-to-list[open]"
+    open_dialog("[data-testid=add-all-to-list]", "#add-to-list")
     assert_button "4 hinzufügen"
     find("[data-testid=confirm-add-to-list]").click
     assert_text "4 Einträge"

@@ -55,7 +55,7 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   end
 
   # Under load a click on a dialog opener occasionally goes unhandled even
-  # though its controller is connected (#136). Click again only while the
+  # though its controller is connected (#136, #174). Click again only while the
   # dialog is still closed, so a slow first click cannot be undone.
   def open_dialog(trigger, dialog)
     wait_for_stimulus(trigger)
