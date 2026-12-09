@@ -24,7 +24,7 @@ concurrency:
 
 env:
   CMDLINE_TOOLS_VERSION: '16111833'
-  ANDROID_PACKAGES: platform-tools build-tools;36.0.0 platforms;android-37.0
+  ANDROID_PACKAGES: platform-tools build-tools;37.0.0 platforms;android-37.2
 
 jobs:
   build:

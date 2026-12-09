@@ -30,7 +30,7 @@ class IngredientParser
     response = call_llm(bounded.map { |entry| entry[:prompt_line] })
     ingredients = response.parsed.is_a?(Hash) ? response.parsed["ingredients"] : nil
     align(ingredients, bounded)
-  rescue Faraday::TimeoutError, Faraday::ConnectionFailed => e
+  rescue RubyLLM::ConnectionError, Faraday::TimeoutError, Faraday::ConnectionFailed => e
     Rails.logger.warn "[IngredientParser] timeout: #{safe_error_message(e)} — falling back"
     fallback
   rescue RubyLLM::Error => e
