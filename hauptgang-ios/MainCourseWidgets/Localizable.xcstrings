@@ -100,28 +100,6 @@
         }
       }
     },
-    "A recipe you saved and haven't opened in a while." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A recipe you saved and haven't opened in a while."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ein gespeichertes Rezept, das du länger nicht geöffnet hast."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zapisany przepis, którego dawno nie otwierano."
-          }
-        }
-      }
-    },
     "All done" : {
       "localizations" : {
         "en" : {
@@ -140,28 +118,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wszystko kupione"
-          }
-        }
-      }
-    },
-    "Also waiting for you" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Also waiting for you"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Warten auch auf dich"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Czekają też na Ciebie"
           }
         }
       }
@@ -185,50 +141,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pieczywo"
-          }
-        }
-      }
-    },
-    "Check Off Shopping Item" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Check Off Shopping Item"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einkaufsartikel abhaken"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Odhacz produkt"
-          }
-        }
-      }
-    },
-    "Checked" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Checked"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abgehakt"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Odhaczone"
           }
         }
       }
@@ -387,50 +299,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Artykuły domowe"
-          }
-        }
-      }
-    },
-    "How much is left, aisle by aisle." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "How much is left, aisle by aisle."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Was noch fehlt, nach Abteilung."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ile zostało do kupienia, dział po dziale."
-          }
-        }
-      }
-    },
-    "Item" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Item"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Artikel"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Produkt"
           }
         }
       }
@@ -616,46 +484,24 @@
         }
       }
     },
-    "Recently Saved" : {
+    "Rediscover a recipe from your cookbook." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Recently Saved"
+            "value" : "Rediscover a recipe from your cookbook."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zuletzt gespeichert"
+            "value" : "Entdecke ein Rezept aus deinem Kochbuch wieder."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ostatnio zapisane"
-          }
-        }
-      }
-    },
-    "Recently saved" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recently saved"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zuletzt gespeichert"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ostatnio zapisane"
+            "value" : "Wróć do przepisu ze swojej książki kucharskiej."
           }
         }
       }
@@ -678,6 +524,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zapisz przepis"
+          }
+        }
+      }
+    },
+    "See what’s left to buy. Tap anywhere to open your list." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See what’s left to buy. Tap anywhere to open your list."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sieh, was noch fehlt. Tippe auf das Widget, um die Liste zu öffnen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zobacz, co jeszcze trzeba kupić. Stuknij widżet, aby otworzyć listę."
           }
         }
       }
@@ -726,50 +594,6 @@
         }
       }
     },
-    "Shopping by Aisle" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Shopping by Aisle"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einkauf nach Abteilung"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zakupy według działów"
-          }
-        }
-      }
-    },
-    "Tick items off without opening the app." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tick items off without opening the app."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hake Artikel ab, ohne die App zu öffnen."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Odhaczaj produkty bez otwierania aplikacji."
-          }
-        }
-      }
-    },
     "To buy" : {
       "localizations" : {
         "en" : {
@@ -788,50 +612,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Do kupienia"
-          }
-        }
-      }
-    },
-    "Your newest recipes, one tap away." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your newest recipes, one tap away."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deine neuesten Rezepte, nur einen Tipp entfernt."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Najnowsze przepisy na wyciągnięcie ręki."
-          }
-        }
-      }
-    },
-    "items to buy" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "items to buy"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Artikel zu kaufen"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "do kupienia"
           }
         }
       }

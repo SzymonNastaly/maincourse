@@ -2,39 +2,32 @@ import SwiftUI
 import UIKit
 import WidgetKit
 
-struct RecipeCard: Identifiable {
+struct RecipeCard {
     let recipe: WidgetRecipes.Recipe
     let image: UIImage?
-
-    var id: Int {
-        self.recipe.id
-    }
 }
 
 struct RecipeEntry: TimelineEntry {
     let date: Date
     let cookbookId: Int?
-    /// The first card is the featured one.
-    let cards: [RecipeCard]
+    let card: RecipeCard?
 }
-
-// MARK: - Variant C: rediscover one saved recipe
 
 struct RediscoverView: View {
     let entry: RecipeEntry
     let family: WidgetFamily
 
     var body: some View {
-        if let featured = self.entry.cards.first {
-            switch self.family {
-            case .systemSmall:
+        if let featured = self.entry.card {
+            if self.family != .systemMedium {
+                let small = self.family == .systemSmall
                 RecipePhoto(card: featured)
                     .overlay { Scrim() }
                     .overlay(alignment: .bottomLeading) {
-                        self.caption(featured, titleFont: .footnote.weight(.semibold))
-                            .padding(12)
+                        self.caption(featured, titleFont: small ? .footnote.weight(.semibold) : .title2.bold())
+                            .padding(small ? 12 : 18)
                     }
-            case .systemMedium:
+            } else {
                 HStack(spacing: 0) {
                     RecipePhoto(card: featured)
                         .frame(width: 150)
@@ -50,27 +43,6 @@ struct RediscoverView: View {
                     }
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            default:
-                VStack(spacing: 0) {
-                    RecipePhoto(card: featured)
-                        .frame(height: 210)
-                        .clipped()
-                        .overlay { Scrim() }
-                        .overlay(alignment: .bottomLeading) {
-                            self.caption(featured, titleFont: .title3.weight(.semibold))
-                                .padding(14)
-                        }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Eyebrow(text: String(localized: "Also waiting for you"))
-                        ForEach(self.entry.cards.dropFirst().prefix(2)) { card in
-                            Link(destination: WidgetLink.recipe(id: card.id, cookbookId: self.entry.cookbookId)) {
-                                RecipeListRow(card: card)
-                            }
-                        }
-                    }
-                    .padding(14)
-                    .frame(maxHeight: .infinity, alignment: .top)
                 }
             }
         } else {
@@ -93,52 +65,6 @@ struct RediscoverView: View {
     }
 }
 
-// MARK: - Variant D: recently saved shelf
-
-struct RecentlySavedView: View {
-    let entry: RecipeEntry
-    let family: WidgetFamily
-
-    var body: some View {
-        if self.entry.cards.isEmpty {
-            RecipeEmptyView()
-        } else {
-            let columns = self.family == .systemLarge ? 2 : 3
-            let count = self.family == .systemLarge ? 4 : 3
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Recently saved")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.mcInk)
-                    Spacer()
-                    Image(systemName: "plus.circle.fill")
-                        .foregroundStyle(Color.mcAccent)
-                }
-                LazyVGrid(
-                    columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns),
-                    spacing: 10
-                ) {
-                    ForEach(self.entry.cards.prefix(count)) { card in
-                        Link(destination: WidgetLink.recipe(id: card.id, cookbookId: self.entry.cookbookId)) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                RecipePhoto(card: card)
-                                    .frame(height: self.family == .systemLarge ? 112 : 78)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                Text(card.recipe.name)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(Color.mcInk)
-                                    .lineLimit(self.family == .systemLarge ? 2 : 1)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-        }
-    }
-}
-
 // MARK: - Pieces
 
 struct RecipePhoto: View {
@@ -154,7 +80,7 @@ struct RecipePhoto: View {
                         .scaledToFill()
                 } else {
                     let stops = RecipePlaceholderGradient
-                        .stops[RecipePlaceholderGradient.index(for: String(self.card.id))]
+                        .stops[RecipePlaceholderGradient.index(for: String(self.card.recipe.id))]
                     LinearGradient(colors: [stops.start, stops.end], startPoint: .topLeading, endPoint: .bottomTrailing)
                         .overlay {
                             Image(systemName: "fork.knife")
@@ -223,26 +149,6 @@ private struct CompactLabelStyle: LabelStyle {
         HStack(spacing: 3) {
             configuration.icon.imageScale(.small)
             configuration.title
-        }
-    }
-}
-
-private struct RecipeListRow: View {
-    let card: RecipeCard
-
-    var body: some View {
-        HStack(spacing: 10) {
-            RecipePhoto(card: self.card)
-                .frame(width: 44, height: 44)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(self.card.recipe.name)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Color.mcInk)
-                    .lineLimit(1)
-                RecipeMeta(recipe: self.card.recipe, onPhoto: false)
-            }
-            Spacer(minLength: 0)
         }
     }
 }

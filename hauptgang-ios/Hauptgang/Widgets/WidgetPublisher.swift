@@ -1,20 +1,14 @@
 import Foundation
-import os
 import UIKit
 import WidgetKit
 
-/// Copies what the widgets show into the app group and folds the widget's
-/// check-offs back into the shopping list.
 @MainActor
 final class WidgetPublisher {
     static let shared = WidgetPublisher()
 
     var activeCookbook: (id: Int, name: String)?
 
-    private let defaults = UserDefaults(suiteName: WidgetShared.appGroup) ?? .standard
-    private let appliedMarksKey = "widgetChecksAppliedThrough"
     private var imageTask: Task<Void, Never>?
-    private let logger = Logger(subsystem: "app.hauptgang.ios", category: "WidgetPublisher")
 
     // MARK: Shopping
 
@@ -28,7 +22,6 @@ final class WidgetPublisher {
         let list = WidgetShoppingList(
             cookbookId: self.activeCookbook?.id,
             cookbookName: self.activeCookbook?.name,
-            publishedAt: .now,
             items: unchecked.map {
                 .init(
                     clientId: $0.element.clientId,
@@ -40,38 +33,19 @@ final class WidgetPublisher {
         )
         WidgetShared.write(list, to: WidgetShoppingList.file)
         WidgetCenter.shared.reloadTimelines(ofKind: WidgetShared.Kind.shoppingList)
-        WidgetCenter.shared.reloadTimelines(ofKind: WidgetShared.Kind.shoppingGlance)
-    }
-
-    /// Marks the widget made since the last call, latest per item. Replaying is
-    /// harmless because the watermark only moves forward.
-    func takeWidgetCheckMarks() -> [WidgetCheckMark] {
-        let marks = WidgetShared.read([WidgetCheckMark].self, from: WidgetCheckMark.file) ?? []
-        let watermark = self.defaults.object(forKey: self.appliedMarksKey) as? Date ?? .distantPast
-        let fresh = marks.filter { $0.at > watermark }
-        guard let newest = fresh.map(\.at).max() else { return [] }
-        self.defaults.set(newest, forKey: self.appliedMarksKey)
-
-        var latest: [String: WidgetCheckMark] = [:]
-        for mark in fresh where (latest[mark.clientId]?.at ?? .distantPast) < mark.at {
-            latest[mark.clientId] = mark
-        }
-        self.logger.info("Applying \(latest.count) shopping list check-offs from the widget")
-        return Array(latest.values)
     }
 
     // MARK: Recipes
 
     func publishRecipes(_ recipes: [PersistedRecipe], cookbookId: Int?) {
         let ready = recipes.filter { $0.importStatus == nil || $0.importStatus == "completed" }
-        let recent = Array(ready.sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }.prefix(6))
         let twoWeeksAgo = Date.now.addingTimeInterval(-14 * 24 * 60 * 60)
         let older = ready.filter { ($0.createdAt ?? .distantPast) < twoWeeksAgo }
         var generator = SeededGenerator(seed: UInt64(Calendar.current.ordinality(of: .day, in: .era, for: .now) ?? 0))
         let rediscover = Array((older.isEmpty ? ready : older).shuffled(using: &generator).prefix(8))
 
         let imageURLs = Dictionary(
-            (recent + rediscover).compactMap { recipe in
+            rediscover.compactMap { recipe in
                 (recipe.coverImageCardUrl ?? recipe.coverImageUrl).map { (recipe.id, $0) }
             },
             uniquingKeysWith: { first, _ in first }
@@ -88,8 +62,6 @@ final class WidgetPublisher {
         }
         let snapshot = WidgetRecipes(
             cookbookId: cookbookId,
-            publishedAt: .now,
-            recentlySaved: recent.map(card),
             rediscover: rediscover.map(card)
         )
 
@@ -99,7 +71,6 @@ final class WidgetPublisher {
             guard !Task.isCancelled else { return }
             WidgetShared.write(snapshot, to: WidgetRecipes.file)
             WidgetCenter.shared.reloadTimelines(ofKind: WidgetShared.Kind.rediscover)
-            WidgetCenter.shared.reloadTimelines(ofKind: WidgetShared.Kind.recentlySaved)
         }
     }
 

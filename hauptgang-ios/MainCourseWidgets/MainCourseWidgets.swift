@@ -7,9 +7,7 @@ import WidgetKit
 struct MainCourseWidgetsBundle: WidgetBundle {
     var body: some Widget {
         ShoppingListWidget()
-        ShoppingGlanceWidget()
         RediscoverWidget()
-        RecentlySavedWidget()
         ShoppingListControl()
     }
 }
@@ -30,23 +28,21 @@ struct ShoppingProvider: TimelineProvider {
     }
 
     static func current() -> ShoppingEntry {
-        let list = WidgetShared.read(WidgetShoppingList.self, from: WidgetShoppingList.file) ?? .empty
-        let marks = WidgetShared.read([WidgetCheckMark].self, from: WidgetCheckMark.file) ?? []
-        return ShoppingEntry(list: list, marks: marks)
+        ShoppingEntry(list: WidgetShared.read(WidgetShoppingList.self, from: WidgetShoppingList.file) ?? .empty)
     }
 }
 
 struct ShoppingListWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetShared.Kind.shoppingList, provider: ShoppingProvider()) { entry in
-            ShoppingFamilyReader { family in
-                ShoppingChecklistView(entry: entry, family: family)
+            WidgetFamilyReader { family in
+                ShoppingWidgetView(entry: entry, family: family)
             }
             .widgetURL(WidgetLink.shoppingList(cookbookId: entry.list.cookbookId))
             .containerBackground(for: .widget) { Color.mcSurface }
         }
         .configurationDisplayName("Shopping List")
-        .description("Tick items off without opening the app.")
+        .description("See what’s left to buy. Tap anywhere to open your list.")
         .supportedFamilies([
             .systemSmall, .systemMedium, .systemLarge,
             .accessoryRectangular, .accessoryCircular, .accessoryInline
@@ -54,22 +50,7 @@ struct ShoppingListWidget: Widget {
     }
 }
 
-struct ShoppingGlanceWidget: Widget {
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: WidgetShared.Kind.shoppingGlance, provider: ShoppingProvider()) { entry in
-            ShoppingFamilyReader { family in
-                ShoppingGlanceView(entry: entry, family: family)
-            }
-            .widgetURL(WidgetLink.shoppingList(cookbookId: entry.list.cookbookId))
-            .containerBackground(for: .widget) { Color.mcSurface }
-        }
-        .configurationDisplayName("Shopping by Aisle")
-        .description("How much is left, aisle by aisle.")
-        .supportedFamilies([.systemSmall, .systemMedium])
-    }
-}
-
-private struct ShoppingFamilyReader<Content: View>: View {
+private struct WidgetFamilyReader<Content: View>: View {
     @Environment(\.widgetFamily) private var family
     @ViewBuilder let content: (WidgetFamily) -> Content
 
@@ -81,20 +62,13 @@ private struct ShoppingFamilyReader<Content: View>: View {
 // MARK: - Recipes
 
 struct RecipeProvider: TimelineProvider {
-    enum Mode {
-        case rediscover
-        case recentlySaved
-    }
-
-    let mode: Mode
-
     func placeholder(in _: Context) -> RecipeEntry {
-        RecipeEntry(date: .now, cookbookId: nil, cards: WidgetRecipes.sample.map { RecipeCard(recipe: $0, image: nil) })
+        RecipeEntry(date: .now, cookbookId: nil, card: RecipeCard(recipe: WidgetRecipes.sample, image: nil))
     }
 
     func getSnapshot(in context: Context, completion: @escaping (RecipeEntry) -> Void) {
         let recipes = Self.load()
-        if context.isPreview, recipes.recentlySaved.isEmpty {
+        if context.isPreview, recipes.rediscover.isEmpty {
             completion(self.placeholder(in: context))
         } else {
             completion(self.entries(from: recipes, now: .now).first ?? self.placeholder(in: context))
@@ -103,76 +77,43 @@ struct RecipeProvider: TimelineProvider {
 
     func getTimeline(in _: Context, completion: @escaping (Timeline<RecipeEntry>) -> Void) {
         let entries = self.entries(from: Self.load(), now: .now)
-        completion(Timeline(entries: entries, policy: .atEnd))
+        completion(Timeline(entries: entries, policy: entries.count > 1 ? .atEnd : .never))
     }
 
     private static func load() -> WidgetRecipes {
         WidgetShared.read(WidgetRecipes.self, from: WidgetRecipes.file) ?? .empty
     }
 
-    /// Rediscover shows a different recipe every three hours; the shelf is one entry.
     private func entries(from recipes: WidgetRecipes, now: Date) -> [RecipeEntry] {
-        switch self.mode {
-        case .recentlySaved:
-            return [RecipeEntry(
-                date: now,
-                cookbookId: recipes.cookbookId,
-                cards: Self.cards(recipes.recentlySaved.prefix(6))
-            )]
-        case .rediscover:
-            let pool = recipes.rediscover
-            guard !pool.isEmpty else { return [RecipeEntry(date: now, cookbookId: recipes.cookbookId, cards: [])] }
-            return (0 ..< min(pool.count, 8)).map { step in
-                let rotated = pool[step...] + pool[..<step]
-                return RecipeEntry(
-                    date: now.addingTimeInterval(Double(step) * 3 * 60 * 60),
-                    cookbookId: recipes.cookbookId,
-                    cards: Self.cards(rotated.prefix(3))
-                )
-            }
+        guard !recipes.rediscover.isEmpty else {
+            return [RecipeEntry(date: now, cookbookId: recipes.cookbookId, card: nil)]
         }
-    }
-
-    private static func cards(_ recipes: some Sequence<WidgetRecipes.Recipe>) -> [RecipeCard] {
-        recipes.map { recipe in
+        return recipes.rediscover.enumerated().map { step, recipe in
             let image = recipe.imageFileName
                 .flatMap(WidgetShared.imageURL(fileName:))
                 .flatMap { UIImage(contentsOfFile: $0.path) }
-            return RecipeCard(recipe: recipe, image: image)
+            return RecipeEntry(
+                date: now.addingTimeInterval(Double(step) * 3 * 60 * 60),
+                cookbookId: recipes.cookbookId,
+                card: RecipeCard(recipe: recipe, image: image)
+            )
         }
     }
 }
 
 struct RediscoverWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: WidgetShared.Kind.rediscover, provider: RecipeProvider(mode: .rediscover)) { entry in
-            ShoppingFamilyReader { family in
+        StaticConfiguration(kind: WidgetShared.Kind.rediscover, provider: RecipeProvider()) { entry in
+            WidgetFamilyReader { family in
                 RediscoverView(entry: entry, family: family)
             }
-            .widgetURL(entry.cards.first.map { WidgetLink.recipe(id: $0.id, cookbookId: entry.cookbookId) })
+            .widgetURL(entry.card.map { WidgetLink.recipe(id: $0.recipe.id, cookbookId: entry.cookbookId) })
             .containerBackground(for: .widget) { Color.mcSurface }
         }
         .configurationDisplayName("Cook It Again")
-        .description("A recipe you saved and haven't opened in a while.")
+        .description("Rediscover a recipe from your cookbook.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
-    }
-}
-
-struct RecentlySavedWidget: Widget {
-    var body: some WidgetConfiguration {
-        StaticConfiguration(
-            kind: WidgetShared.Kind.recentlySaved,
-            provider: RecipeProvider(mode: .recentlySaved)
-        ) { entry in
-            ShoppingFamilyReader { family in
-                RecentlySavedView(entry: entry, family: family)
-            }
-            .containerBackground(for: .widget) { Color.mcSurface }
-        }
-        .configurationDisplayName("Recently Saved")
-        .description("Your newest recipes, one tap away.")
-        .supportedFamilies([.systemMedium, .systemLarge])
     }
 }
 
@@ -196,7 +137,6 @@ extension WidgetShoppingList {
     static let sample = WidgetShoppingList(
         cookbookId: nil,
         cookbookName: String(localized: "Shopping List"),
-        publishedAt: .distantPast,
         items: [
             .init(clientId: "1", name: "Cherry tomatoes", details: "500 g", category: "produce"),
             .init(clientId: "2", name: "Basil", details: "1 bunch", category: "produce"),
@@ -209,9 +149,11 @@ extension WidgetShoppingList {
 }
 
 extension WidgetRecipes {
-    static let sample: [WidgetRecipes.Recipe] = [
-        .init(id: 1, name: "Tomato orzo with burrata", totalMinutes: 30, savedAt: nil, imageFileName: nil),
-        .init(id: 2, name: "Coconut chickpea curry", totalMinutes: 40, savedAt: nil, imageFileName: nil),
-        .init(id: 3, name: "Blueberry pancakes", totalMinutes: 20, savedAt: nil, imageFileName: nil)
-    ]
+    static let sample = Recipe(
+        id: 1,
+        name: "Tomato orzo with burrata",
+        totalMinutes: 30,
+        savedAt: nil,
+        imageFileName: nil
+    )
 }

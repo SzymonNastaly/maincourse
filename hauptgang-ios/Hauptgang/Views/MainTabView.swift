@@ -88,7 +88,7 @@ struct MainTabView: View {
                 .map { ($0.id, $0.displayName) }
         }
         .onChange(of: self.scenePhase, initial: true) { _, phase in
-            // Folds in check-offs made on the widget while the app was away.
+            // Refresh the widget snapshot even if the shopping tab hasn’t opened yet.
             guard phase == .active else { return }
             self.session.shoppingListViewModel.configure(modelContext: self.modelContext)
             Task { await self.session.shoppingListViewModel.refresh() }

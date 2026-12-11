@@ -43,15 +43,7 @@ final class ShoppingListViewModel {
 
     func configure(modelContext: ModelContext) {
         self.repository.configure(modelContext: modelContext)
-        self.applyWidgetCheckMarks()
         self.loadCachedItems()
-    }
-
-    /// Check-offs made on the home-screen widget since the app last looked.
-    private func applyWidgetCheckMarks() {
-        for mark in WidgetPublisher.shared.takeWidgetCheckMarks() {
-            try? self.repository.updateItem(clientId: mark.clientId, checkedAt: mark.checked ? mark.at : nil)
-        }
     }
 
     func refresh() async {
@@ -64,7 +56,6 @@ final class ShoppingListViewModel {
             self.hasCompletedShoppingListRefresh = true
         }
 
-        self.applyWidgetCheckMarks()
         await self.syncPendingChanges()
 
         do {

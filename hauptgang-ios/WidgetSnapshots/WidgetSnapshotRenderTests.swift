@@ -30,49 +30,34 @@ final class WidgetSnapshotRenderTests: XCTestCase {
     }
 
     func testRenderShoppingVariants() throws {
-        let list = Self.shoppingList
-        let marks = [WidgetCheckMark(clientId: "2", checked: true, at: .now)]
-        let entry = ShoppingEntry(list: list, marks: marks)
-        let empty = ShoppingEntry(list: WidgetShoppingList(
-            cookbookId: 1,
-            cookbookName: "Home",
-            publishedAt: .distantPast,
-            items: []
-        ))
+        let entry = ShoppingEntry(list: Self.shoppingList)
+        let empty = ShoppingEntry(list: .empty)
 
         for family in [WidgetFamily.systemSmall, .systemMedium, .systemLarge] {
-            try self.render("A-checklist-\(family)", family: family) { ShoppingChecklistView(
+            try self.render("shopping-\(family)", family: family) { ShoppingWidgetView(
                 entry: entry,
                 family: family
             ) }
         }
-        try self.render("A-checklist-empty", family: .systemSmall) { ShoppingChecklistView(
+        try self.render("shopping-empty", family: .systemSmall) { ShoppingWidgetView(
             entry: empty,
             family: .systemSmall
         ) }
         for family in [WidgetFamily.accessoryRectangular, .accessoryCircular, .accessoryInline] {
-            try self.render("A-lockscreen-\(family)", family: family, accessory: true) {
-                ShoppingChecklistView(entry: entry, family: family)
+            try self.render("lockscreen-\(family)", family: family, accessory: true) {
+                ShoppingWidgetView(entry: entry, family: family)
             }
-        }
-        for family in [WidgetFamily.systemSmall, .systemMedium] {
-            try self.render("B-glance-\(family)", family: family) { ShoppingGlanceView(entry: entry, family: family) }
         }
     }
 
     func testRenderRecipeVariants() throws {
-        let cards = Self.recipes.map { recipe in
-            RecipeCard(recipe: recipe, image: Self.photo(recipe.imageFileName))
-        }
-        let entry = RecipeEntry(date: .now, cookbookId: 1, cards: cards)
+        let card = RecipeCard(recipe: Self.recipe, image: Self.photo(Self.recipe.imageFileName))
+        let entry = RecipeEntry(date: .now, cookbookId: 1, card: card)
         for family in [WidgetFamily.systemSmall, .systemMedium, .systemLarge] {
-            try self.render("C-rediscover-\(family)", family: family, margins: false) { RediscoverView(
+            try self.render("rediscover-\(family)", family: family, margins: false) { RediscoverView(
                 entry: entry,
                 family: family
             ) }
-        }
-        for family in [WidgetFamily.systemMedium, .systemLarge] {
-            try self.render("D-recent-\(family)", family: family) { RecentlySavedView(entry: entry, family: family) }
         }
     }
 
@@ -116,7 +101,6 @@ final class WidgetSnapshotRenderTests: XCTestCase {
     private static let shoppingList = WidgetShoppingList(
         cookbookId: 1,
         cookbookName: "Home",
-        publishedAt: Date.now.addingTimeInterval(-60),
         items: [
             .init(clientId: "1", name: "Cherry tomatoes", details: "500 g", category: "produce"),
             .init(clientId: "2", name: "Basil", details: "1 bunch", category: "produce"),
@@ -134,48 +118,11 @@ final class WidgetSnapshotRenderTests: XCTestCase {
         ]
     )
 
-    private static let recipes: [WidgetRecipes.Recipe] = [
-        .init(
-            id: 11,
-            name: "Peach & burrata salad",
-            totalMinutes: 15,
-            savedAt: Date.now.addingTimeInterval(-24 * 86400),
-            imageFileName: "peach-burrata-salad.png"
-        ),
-        .init(
-            id: 12,
-            name: "Coconut chickpea curry",
-            totalMinutes: 40,
-            savedAt: Date.now.addingTimeInterval(-41 * 86400),
-            imageFileName: "coconut-chickpea-curry.png"
-        ),
-        .init(
-            id: 13,
-            name: "Sesame chilli noodles",
-            totalMinutes: 20,
-            savedAt: Date.now.addingTimeInterval(-63 * 86400),
-            imageFileName: "sesame-chilli-noodles.png"
-        ),
-        .init(
-            id: 14,
-            name: "Rosemary focaccia",
-            totalMinutes: 150,
-            savedAt: Date.now.addingTimeInterval(-3 * 86400),
-            imageFileName: "rosemary-focaccia.png"
-        ),
-        .init(
-            id: 15,
-            name: "Lemon salmon",
-            totalMinutes: 25,
-            savedAt: Date.now.addingTimeInterval(-5 * 86400),
-            imageFileName: "lemon-salmon.png"
-        ),
-        .init(
-            id: 16,
-            name: "Crispy fish tacos",
-            totalMinutes: 35,
-            savedAt: Date.now.addingTimeInterval(-9 * 86400),
-            imageFileName: nil
-        )
-    ]
+    private static let recipe = WidgetRecipes.Recipe(
+        id: 11,
+        name: "Peach & burrata salad",
+        totalMinutes: 15,
+        savedAt: Date.now.addingTimeInterval(-24 * 86400),
+        imageFileName: "peach-burrata-salad.png"
+    )
 }
