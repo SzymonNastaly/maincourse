@@ -8,16 +8,17 @@ module ShoppingList
 
     Result = Data.define(:success?, :items, :errors)
 
-    def initialize(user:, cookbook:, items:, clear_existing: false)
+    def initialize(user:, cookbook:, items:, remove_client_ids: [])
       @user = user
       @cookbook = cookbook
       @items = items
-      @clear_existing = clear_existing
+      @remove_client_ids = remove_client_ids
     end
 
     def call
-      return Result.new(success?: false, items: [], errors: [ empty_items_error ]) if @items.empty?
-      return Result.new(success?: false, items: [], errors: [ too_many_items_error ]) if @items.size > MAX_ITEMS_PER_REQUEST
+      return invalid_batch("No items provided") if @items.empty?
+      return invalid_batch("Too many items (maximum is #{MAX_ITEMS_PER_REQUEST})") if @items.size > MAX_ITEMS_PER_REQUEST
+      return invalid_batch("Invalid removal IDs") unless valid_removals?
 
       created = []
       errors = []
@@ -25,8 +26,10 @@ module ShoppingList
       newly_checked = []
 
       ShoppingListItem.batching_enrichment do
-        ActiveRecord::Base.transaction do
-          @cookbook.shopping_list_items.destroy_all if @clear_existing
+        ActiveRecord::Base.transaction(requires_new: true) do
+          if @remove_client_ids.any?
+            @cookbook.shopping_list_items.unchecked.where(client_id: @remove_client_ids).destroy_all
+          end
 
           @items.each do |item_params|
             client_id = item_params[:client_id]
@@ -58,9 +61,7 @@ module ShoppingList
             end
           end
 
-          if errors.any?
-            raise ActiveRecord::Rollback
-          end
+          raise ActiveRecord::Rollback if errors.any?
         end
       end
 
@@ -99,6 +100,10 @@ module ShoppingList
     end
 
     def assign(item, name, source_recipe_id, item_params)
+      # A review creates fresh IDs. Seeing one again means a retry, and
+      # another shopper may already have checked off the item.
+      return if @remove_client_ids.any? && item.persisted?
+
       item.user = @user
       item.name = name || item_params[:name]
       item.details = item_params[:details].presence
@@ -155,12 +160,14 @@ module ShoppingList
       )
     end
 
-    def empty_items_error
-      { client_id: nil, error: "No items provided" }
+    def invalid_batch(message)
+      Result.new(success?: false, items: [], errors: [ { client_id: nil, error: message } ])
     end
 
-    def too_many_items_error
-      { client_id: nil, error: "Too many items (maximum is #{MAX_ITEMS_PER_REQUEST})" }
+    def valid_removals?
+      @remove_client_ids.is_a?(Array) && @remove_client_ids.all? do |id|
+        id.is_a?(String) && id.present? && id.length <= MAX_CLIENT_ID_LENGTH
+      end
     end
 
     def length_error_for(client_id, name, details)

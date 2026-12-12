@@ -95,19 +95,56 @@ class Api::V1::ShoppingListItemsControllerTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
   end
 
-  test "create can clear the current cookbook before adding" do
-    cookbook = cookbooks(:one_personal)
+  test "review removes only selected outstanding items and returns the resulting list, even on replay" do
+    list = cookbooks(:one_personal).shopping_list_items
+    removed = 5.times.map { |i| list.create!(name: "Leftover #{i}", client_id: "old-#{i}").client_id }
+    list.create!(name: "Coffee", client_id: "late")
+    params = {
+      remove_client_ids: removed + %w[client-eggs client-rice],
+      items: [ { client_id: "dinner", name: "Orzo", source_recipe_id: recipes(:one).id } ]
+    }
 
-    post api_v1_shopping_list_items_url,
-      params: {
-        items: [ { client_id: "fresh-list-api", name: "Fresh milk" } ],
-        clear_existing: true
-      },
-      headers: @auth_headers,
-      as: :json
-
+    post api_v1_shopping_list_items_url, params: params, headers: @auth_headers, as: :json
     assert_response :created
-    assert_equal [ "Fresh milk" ], cookbook.shopping_list_items.reload.pluck(:name)
+    assert_equal %w[Bread Coffee Milk Orzo], list.unchecked.pluck(:name).sort
+    assert_equal list.ids.sort, response.parsed_body.pluck("id").sort
+    assert shopping_list_items(:checked_eggs).reload.checked_at
+    assert shopping_list_items(:other_user_item).reload
+
+    # The first response got lost and someone already bought the orzo.
+    orzo = list.find_by!(client_id: "dinner")
+    orzo.update!(checked_at: Time.current)
+    post api_v1_shopping_list_items_url, params: params, headers: @auth_headers, as: :json
+    assert_response :created
+    assert orzo.reload.checked_at
+    assert_equal %w[Bread Coffee Milk], list.unchecked.pluck(:name).sort
+  end
+
+  test "a rejected recipe addition keeps the entire existing list" do
+    before = ShoppingListItem.ids.sort
+    post api_v1_shopping_list_items_url, headers: @auth_headers, as: :json, params: {
+      remove_client_ids: %w[client-milk client-bread],
+      items: [ { client_id: "good", name: "Orzo" }, { client_id: "bad", name: "" } ]
+    }
+    assert_response :unprocessable_entity
+    assert_equal before, ShoppingListItem.ids.sort
+
+    post api_v1_shopping_list_items_url, headers: @auth_headers, as: :json, params: {
+      remove_client_ids: %w[client-milk], items: [ { client_id: "good", name: "Orzo" }, "broken" ]
+    }
+    assert_response :bad_request
+    assert_equal before, ShoppingListItem.ids.sort
+  end
+
+  test "an old blanket clear or malformed review cannot silently replace groceries" do
+    before = ShoppingListItem.ids.sort
+    [ { clear_existing: true }, { remove_client_ids: "client-milk" }, { remove_client_ids: [ "" ] } ].each do |request|
+      post api_v1_shopping_list_items_url, headers: @auth_headers, as: :json,
+        params: request.merge(items: [ { client_id: "new", name: "Orzo" } ])
+
+      assert_response :unprocessable_entity
+      assert_equal before, ShoppingListItem.ids.sort
+    end
   end
 
   test "upsert items validates source_recipe_id against cookbook" do

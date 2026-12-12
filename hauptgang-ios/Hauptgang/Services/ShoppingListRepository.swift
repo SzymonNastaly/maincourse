@@ -13,11 +13,16 @@ enum ShoppingListRepositoryError: Error, LocalizedError {
     }
 }
 
+enum ShoppingListMerge {
+    case additions
+    case snapshot(removing: Set<String>)
+}
+
 @MainActor
 protocol ShoppingListRepositoryProtocol {
     func configure(modelContext: ModelContext)
     func getAllItems() throws -> [PersistedShoppingListItem]
-    func saveItems(_ items: [ShoppingListItemResponse], pruneOrphans: Bool) throws
+    func saveItems(_ items: [ShoppingListItemResponse], as merge: ShoppingListMerge) throws
     func addLocalItems(_ items: [ShoppingListItemCreate]) throws
     func updateItem(clientId: String, checkedAt: Date?) throws
     func deleteItem(clientId: String) throws
@@ -25,7 +30,6 @@ protocol ShoppingListRepositoryProtocol {
     func deleteStaleItems() throws
     func getPendingCreates() throws -> [PersistedShoppingListItem]
     func getPendingUpdates() throws -> [PersistedShoppingListItem]
-    func replaceAll(with items: [ShoppingListItemResponse]) throws
     func clearAll() throws
     func categoryHint(forName name: String) throws -> ShoppingCategoryHint?
 }
@@ -62,71 +66,43 @@ final class ShoppingListRepository: ShoppingListRepositoryProtocol {
         }
     }
 
-    func saveItems(_ items: [ShoppingListItemResponse], pruneOrphans: Bool = true) throws {
-        guard let modelContext else {
-            throw ShoppingListRepositoryError.notConfigured
-        }
+    func saveItems(_ items: [ShoppingListItemResponse], as merge: ShoppingListMerge) throws {
+        guard let modelContext else { throw ShoppingListRepositoryError.notConfigured }
 
-        if pruneOrphans {
-            let serverClientIds = Set(items.map(\.clientId))
-
-            let allDescriptor = FetchDescriptor<PersistedShoppingListItem>()
-            let localItems = try modelContext.fetch(allDescriptor)
-
-            for local in localItems where local.syncState == .synced && !serverClientIds.contains(local.clientId) {
-                modelContext.delete(local)
-            }
-        }
-
-        for response in items {
-            if let local = try fetchItem(clientId: response.clientId) {
-                switch local.syncState {
-                case .pendingCreate:
-                    local.serverId = response.id
-                    local.createdAt = response.createdAt
-                    local.updatedAt = response.updatedAt
-                    if local.checkedAt == nil {
-                        local.checkedAt = response.checkedAt
+        try modelContext.transaction {
+            if case let .snapshot(removing) = merge {
+                let present = Set(items.map(\.clientId))
+                let local = try modelContext.fetch(FetchDescriptor<PersistedShoppingListItem>())
+                for item in local where !present.contains(item.clientId) {
+                    if item.syncState == .synced || removing.contains(item.clientId) {
+                        modelContext.delete(item)
                     }
-                    local.applyCategory(from: response)
-                    local.syncState = .synced
-                case .pendingUpdate:
-                    local.serverId = response.id
-                    local.name = response.name
-                    local.details = response.details
-                    local.checkedAt = response.checkedAt
-                    local.createdAt = response.createdAt
-                    local.updatedAt = response.updatedAt
-                    local.applyCategory(from: response)
-                    local.syncState = .synced
-                case .synced:
-                    local.update(from: response)
                 }
-            } else {
-                let newItem = PersistedShoppingListItem(from: response)
-                modelContext.insert(newItem)
+            }
+
+            for response in items {
+                guard let local = try fetchItem(clientId: response.clientId) else {
+                    modelContext.insert(PersistedShoppingListItem(from: response))
+                    continue
+                }
+                // A check made while the create request was in flight still needs to sync.
+                if local.syncState == .pendingUpdate {
+                    continue
+                }
+                let pendingCheck = local.syncState == .pendingCreate ? local.checkedAt : nil
+                local.update(from: response)
+                if let pendingCheck, response.checkedAt == nil {
+                    local.checkedAt = pendingCheck
+                    local.syncState = .pendingUpdate
+                }
             }
         }
-
-        try modelContext.save()
     }
 
     func updateItemFromServer(clientId: String, response: ShoppingListItemResponse) throws {
-        guard let modelContext else {
-            throw ShoppingListRepositoryError.notConfigured
-        }
-
+        guard let modelContext else { throw ShoppingListRepositoryError.notConfigured }
         guard let local = try fetchItem(clientId: clientId) else { return }
-
-        local.serverId = response.id
-        local.name = response.name
-        local.details = response.details
-        local.checkedAt = response.checkedAt
-        local.createdAt = response.createdAt
-        local.updatedAt = response.updatedAt
-        local.applyCategory(from: response)
-        local.syncState = .synced
-
+        local.update(from: response)
         try modelContext.save()
     }
 
@@ -216,23 +192,6 @@ final class ShoppingListRepository: ShoppingListRepositoryProtocol {
             predicate: #Predicate { $0.syncStateRaw == "pending_update" }
         )
         return try modelContext.fetch(descriptor)
-    }
-
-    func replaceAll(with items: [ShoppingListItemResponse]) throws {
-        guard let modelContext else {
-            throw ShoppingListRepositoryError.notConfigured
-        }
-
-        try modelContext.transaction {
-            let descriptor = FetchDescriptor<PersistedShoppingListItem>()
-            for item in try modelContext.fetch(descriptor) {
-                modelContext.delete(item)
-            }
-            for response in items {
-                modelContext.insert(PersistedShoppingListItem(from: response))
-            }
-            try modelContext.save()
-        }
     }
 
     func clearAll() throws {

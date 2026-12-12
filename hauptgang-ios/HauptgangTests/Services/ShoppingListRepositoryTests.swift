@@ -30,7 +30,7 @@ final class ShoppingListRepositoryTests: XCTestCase {
     func testPendingCreateKeepsLocalCategoryWhenServerHasNone() throws {
         try self.sut.addLocalItems([self.create(clientId: "a", name: "Milch", category: "dairy_eggs")])
 
-        try self.sut.saveItems([self.response(clientId: "a", name: "Milch", category: nil)], pruneOrphans: false)
+        try self.sut.saveItems([self.response(clientId: "a", name: "Milch", category: nil)], as: .additions)
 
         let item = try XCTUnwrap(self.sut.getAllItems().first)
         XCTAssertEqual(item.category, "dairy_eggs")
@@ -43,7 +43,7 @@ final class ShoppingListRepositoryTests: XCTestCase {
 
         try self.sut.saveItems(
             [self.response(clientId: "a", name: "Dragon fruit", category: "produce", canonicalName: "dragon fruit")],
-            pruneOrphans: false
+            as: .additions
         )
 
         let item = try XCTUnwrap(self.sut.getAllItems().first)
@@ -52,16 +52,19 @@ final class ShoppingListRepositoryTests: XCTestCase {
     }
 
     func testSyncedItemAdoptsLaterServerCategory() throws {
-        try self.sut.saveItems([self.response(clientId: "a", name: "Soap", category: nil)], pruneOrphans: true)
+        try self.sut.saveItems([self.response(clientId: "a", name: "Soap", category: nil)], as: .snapshot(removing: []))
         XCTAssertNil(try self.sut.getAllItems().first?.category)
 
-        try self.sut.saveItems([self.response(clientId: "a", name: "Soap", category: "household")], pruneOrphans: true)
+        try self.sut.saveItems(
+            [self.response(clientId: "a", name: "Soap", category: "household")],
+            as: .snapshot(removing: [])
+        )
 
         XCTAssertEqual(try self.sut.getAllItems().first?.category, "household")
     }
 
     func testPendingUpdateAdoptsServerCategory() throws {
-        try self.sut.saveItems([self.response(clientId: "a", name: "Soap", category: nil)], pruneOrphans: true)
+        try self.sut.saveItems([self.response(clientId: "a", name: "Soap", category: nil)], as: .snapshot(removing: []))
         try self.sut.updateItem(clientId: "a", checkedAt: Date())
 
         try self.sut.updateItemFromServer(
@@ -72,6 +75,34 @@ final class ShoppingListRepositoryTests: XCTestCase {
         let item = try XCTUnwrap(self.sut.getAllItems().first)
         XCTAssertEqual(item.category, "household")
         XCTAssertEqual(item.syncState, .synced)
+    }
+
+    func testCheckingAnItemWhileItUploadsSurvivesBothTheReplyAndALaterRefresh() throws {
+        let checkedAt = Date()
+        try self.sut.addLocalItems([self.create(clientId: "a", name: "Milk", category: nil)])
+        try self.sut.updateItem(clientId: "a", checkedAt: checkedAt)
+        let reply = [self.response(clientId: "a", name: "Milk", category: nil)]
+
+        try self.sut.saveItems(reply, as: .additions)
+        try self.sut.saveItems(reply, as: .snapshot(removing: []))
+
+        let pending = try XCTUnwrap(self.sut.getPendingUpdates().first)
+        XCTAssertEqual(pending.checkedAt, checkedAt)
+        XCTAssertTrue(try self.sut.getPendingCreates().isEmpty)
+    }
+
+    func testReviewPreservesUnrelatedOfflineItemsAndIncludesAnotherShoppersAddition() throws {
+        try self.sut.addLocalItems([
+            self.create(clientId: "keep", name: "Coffee", category: nil),
+            self.create(clientId: "remove", name: "Rice", category: nil)
+        ])
+        try self.sut.saveItems(
+            [self.response(clientId: "late", name: "Milk", category: nil)],
+            as: .snapshot(removing: ["remove"])
+        )
+
+        XCTAssertEqual(try self.sut.getAllItems().map(\.name).sorted(), ["Coffee", "Milk"])
+        XCTAssertEqual(try self.sut.getPendingCreates().map(\.name), ["Coffee"])
     }
 
     // MARK: - Category hint

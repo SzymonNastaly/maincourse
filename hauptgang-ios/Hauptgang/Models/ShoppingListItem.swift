@@ -28,7 +28,7 @@ struct ShoppingListItemCreate: Codable {
 
 struct BulkCreateShoppingListItemsRequest: Codable {
     let items: [ShoppingListItemCreate]
-    let clearExisting: Bool
+    let removeClientIds: [String]
 }
 
 struct UpdateShoppingListItemRequest: Codable {

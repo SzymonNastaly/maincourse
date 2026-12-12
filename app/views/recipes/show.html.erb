@@ -138,6 +138,6 @@
     <%= render "recipes/add_to_list_dialog",
                recipe: @recipe,
                entries: ShoppingList::RecipeItems.for(@recipe),
-               oldest_shopping_list_item_created_at: @shopping_list_oldest_created_at %>
+               shopping_list: @shopping_list.to_a %>
   <% end %>
 </div>

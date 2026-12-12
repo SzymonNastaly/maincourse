@@ -1,84 +1,87 @@
 <dialog id="add-to-list"
         class="m-auto w-[min(440px,calc(100vw-32px))] rounded-[10px] border-0 bg-surface p-0 shadow-[0_24px_60px_-20px_rgba(20,23,28,0.5)]"
-        data-controller="dialog"
-        data-action="click->dialog#closeOnBackdrop">
-  <div class="flex items-center border-b border-line px-5 py-[17px]">
+        data-controller="dialog list-review"
+        data-action="click->dialog#closeOnBackdrop close->list-review#reset turbo:before-stream-render@document->list-review#preserve"
+        data-list-review-due-value="<%= (shopping_list.first.created_at + ShoppingListItem::RECIPE_ADDITION_REVIEW_AGE).iso8601(6) if shopping_list.any? %>">
+  <div class="flex items-center border-b border-line px-5 py-4">
     <h2 class="grow text-[16px] font-semibold tracking-[-0.3px]"><%= t("web.add_to_list") %></h2>
-    <button type="button" class="text-muted hover:text-ink" data-action="dialog#close" aria-label="<%= t("web.close") %>">
+    <button type="button" class="text-body hover:text-ink" data-action="dialog#close" aria-label="<%= t("web.close") %>">
       <%= icon "x", size: 17, stroke: 2.2 %>
     </button>
   </div>
 
-  <%= form_with url: recipe_shopping_list_items_path(recipe), method: :post,
-                data: {
-                  controller: "list-review",
-                  action: "submit->list-review#submit",
-                  list_review_oldest_created_at_value: oldest_shopping_list_item_created_at&.iso8601(6)
-                } do %>
+  <%= form_with url: recipe_shopping_list_items_path(recipe), data: { action: "submit->list-review#submit" } do %>
+    <%= hidden_field_tag :servings, recipe.servings, data: { portion_scaler_target: "servingsInput" } %>
     <div data-list-review-target="review">
-      <p class="px-5 pt-4 text-[11.5px] font-light text-muted">
-        <%= t("web.staples_hint") %>
-      </p>
-
-      <div class="max-h-[46vh] overflow-y-auto px-5 py-3">
-         <% entries.each do |entry| %>
-           <% ingredient = entry.ingredient %>
-           <% included = !entry.staple %>
-           <label class="flex cursor-pointer items-start gap-3 border-b border-line py-2.5 last:border-0"
-                  data-list-review-target="row">
-             <input type="checkbox" <%= "checked" if included %>
-                   class="mt-0.5 size-4 shrink-0 accent-[var(--color-accent)]"
-                   data-action="change->list-review#update"
-                    aria-label="<%= t("web.add_named_item", name: entry.name) %>">
-
-            <span class="min-w-0 grow">
+      <% if entries.any?(&:staple) %>
+        <p class="px-5 pt-4 text-[12.5px] text-body"><%= t("web.staples_hint") %></p>
+      <% end %>
+      <div class="max-h-[50dvh] overflow-y-auto px-5 py-2">
+        <% entries.each do |entry| %>
+          <% ingredient = entry.ingredient %>
+          <label class="flex cursor-pointer items-start gap-3 border-b border-line py-2.5 last:border-0 select-none"
+                 data-list-review-target="row">
+            <%= check_box_tag "ingredient_ids[]", ingredient.id, !entry.staple, id: nil,
+                              class: "mt-0.5 size-4 shrink-0 accent-[var(--color-accent)]",
+                              aria: { label: t("web.add_named_item", name: entry.name) },
+                              data: { action: "list-review#update" } %>
+            <span class="min-w-0 grow wrap-anywhere">
               <span class="block text-[13px] text-ink"><%= entry.name %></span>
-              <span class="block text-[11px] font-light text-muted italic" data-detail-preview><%= [ ingredient.quantity_text.presence, ingredient.note.presence ].compact.join(", ") %></span>
+              <% quantity = ingredient.quantity_text %>
+              <span class="block text-[12px] text-body"><span data-portion-scaler-target="quantity"
+                    data-base-amount="<%= ingredient.amount %>" data-base-amount-max="<%= ingredient.amount_max %>"
+                    data-unit="<%= ingredient.unit %>"><%= quantity %></span><%= ", " if quantity.present? && ingredient.note.present? %><%= ingredient.note %></span>
             </span>
-
-             <%= hidden_field_tag "items[][name]", entry.name, id: nil, disabled: !included %>
-             <%= hidden_field_tag "items[][details]", entry.details, id: nil,
-                                  disabled: !included,
-                                  data: {
-                                   portion_scaler_target: "detail",
-                                   base_amount: ingredient.amount,
-                                   base_amount_max: ingredient.amount_max,
-                                   unit: ingredient.unit,
-                                   note: ingredient.note
-                                 } %>
           </label>
         <% end %>
       </div>
+    </div>
 
-      <div class="flex items-center gap-2.5 border-t border-line px-5 py-4">
-        <button type="button" class="mc-btn mc-btn-quiet" data-action="dialog#close"><%= t("web.cancel") %></button>
-        <div class="grow"></div>
-        <% included_count = entries.count { |entry| !entry.staple } %>
-        <button type="submit" class="mc-btn mc-btn-primary disabled:opacity-50"
-                <%= "disabled" if included_count.zero? %>
-                data-list-review-target="submit"
-                data-testid="confirm-add-to-list">
-          <%= t("web.add_count_html", number: tag.span(included_count, data: { list_review_target: "count" })) %>
+    <div hidden data-list-review-target="existing">
+      <div class="flex items-center justify-between gap-2 px-5 pt-3">
+        <h3 class="text-[14px] font-semibold" tabindex="-1" data-list-review-target="heading"><%= t("web.still_to_buy") %></h3>
+        <button type="button" class="group shrink-0 cursor-pointer py-2 text-[13px] font-medium text-danger"
+                data-list-review-target="all" data-action="list-review#toggleAll" aria-pressed="false">
+          <span class="group-aria-pressed:hidden"><%= t("web.remove_all") %></span>
+          <span class="hidden text-accent group-aria-pressed:inline"><%= t("web.undo") %></span>
         </button>
+      </div>
+      <div class="max-h-[46dvh] overflow-y-auto px-5 pb-2">
+        <% shopping_list.reverse.group_by { |item| item.source_recipe || item.created_at.to_date }.each do |source, items| %>
+          <div class="border-b border-line py-3 last:border-0" data-list-review-target="group">
+            <div class="flex items-center justify-between gap-3">
+              <% title = source.is_a?(Recipe) ? source.name : t("web.by_hand", date: l(source, format: :short)) %>
+              <span class="text-[13px] font-medium wrap-anywhere"><%= title %></span>
+              <button type="button" class="group shrink-0 cursor-pointer py-1 text-[13px] font-medium text-danger"
+                      data-action="list-review#toggle" aria-pressed="false">
+                <span class="group-aria-pressed:hidden"><%= t("web.remove") %></span>
+                <span class="hidden text-accent group-aria-pressed:inline"><%= t("web.undo") %></span>
+                <span class="sr-only"><%= title %></span>
+              </button>
+            </div>
+            <fieldset disabled class="text-[12.5px] leading-relaxed text-body wrap-anywhere enabled:line-through">
+              <%= items.map { |item| [item.name, item.details].compact_blank.join(" ") }.join(" · ") %>
+              <% items.each do |item| %>
+                <%= hidden_field_tag "remove_client_ids[]", item.client_id, id: nil %>
+              <% end %>
+            </fieldset>
+          </div>
+        <% end %>
       </div>
     </div>
 
-    <div class="hidden" data-list-review-target="confirmation">
-      <div class="px-5 py-6">
-        <h3 class="text-[15px] font-semibold tracking-[-0.25px] text-ink"
-            tabindex="-1" data-list-review-target="confirmationHeading"><%= t("web.fresh_list") %></h3>
-        <p class="mt-2 text-[12.5px] leading-[1.55] font-light text-body">
-          <%= t("web.fresh_list_hint") %>
-        </p>
-      </div>
-
-      <div class="flex flex-wrap items-center justify-end gap-2.5 border-t border-line px-5 py-4">
-        <button type="button" class="mc-btn mc-btn-quiet" data-action="list-review#returnToReview"><%= t("web.cancel") %></button>
-        <button type="submit" name="clear_existing" value="false"
-                class="mc-btn mc-btn-outline" data-action="list-review#confirm"><%= t("web.keep_and_add") %></button>
-        <button type="submit" name="clear_existing" value="true"
-                class="mc-btn mc-btn-danger" data-action="list-review#confirm"><%= t("web.clear_and_add") %></button>
-      </div>
+    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-4">
+      <button type="button" class="mc-btn mc-btn-quiet max-sm:px-2" data-action="list-review#back">
+        <span data-list-review-target="cancel"><%= t("web.cancel") %></span>
+        <span hidden data-list-review-target="back"><%= t("web.back") %></span>
+      </button>
+      <button type="submit" class="mc-btn mc-btn-primary max-sm:px-2 disabled:opacity-50" data-list-review-target="submit"
+              data-testid="confirm-add-to-list">
+        <span>
+          <span hidden data-list-review-target="removal"><%= t("web.remove_count_html", number: tag.span(0, data: { list_review_target: "removed" })) %> ·</span>
+          <%= t("web.add_count_html", number: tag.span(entries.count { |entry| !entry.staple }, data: { list_review_target: "count" })) %>
+        </span>
+      </button>
     </div>
   <% end %>
 </dialog>

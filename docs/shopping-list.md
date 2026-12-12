@@ -11,6 +11,16 @@ share a language, so a German member of a Polish list sees “1.8 g” rather th
 “1,8 g”. Structured amounts would need new columns, merging and rendering on
 three clients; revisit only if mixed-language lists turn out to be common.
 
+## Adding a recipe
+
+Start with the selected ingredients. `ShoppingList::Policy` leaves water, salt and black pepper unticked for the canonical names it recognizes. The cook can include them. Web submits ingredient IDs and servings. Rails builds the list with `ShoppingList::RecipeItems`, also used by MCP. If edits replaced any selected row, reopen the recipe before trying again.
+
+On web and iOS, pressing Add shows the current list only if an unchecked row is over 36 hours old. Group the outstanding items by recipe or, for hand-added items, by day. Keep everything by default. Even Remove All selects only the rows shown. Someone else can still add milk or check off the bread while the review is open.
+
+`ShoppingList::UpsertItems` removes only the named, still-unchecked rows in the active cookbook and saves the additions in the same transaction. An invalid addition leaves the list intact.
+
+Deploy Rails before releasing iOS. Older servers ignore `remove_client_ids`. The updated `POST /api/v1/shopping_list_items` returns the full list when given removal IDs and just the submitted rows otherwise. It rejects the old `clear_existing: true` request because it identifies no reviewed rows. Older apps can still keep the list and add. See [iOS sync](ios-offline-sync-patterns.md).
+
 ## Aisle categories
 
 Each item carries derived metadata used to group the list into aisles:
@@ -43,7 +53,7 @@ Each item carries derived metadata used to group the list into aisles:
 Any commit of an unchecked item without a confirmed version enqueues
 `EnrichShoppingListItemsJob` (a failed enqueue is logged, never raised). Wrap
 multi-item writes in `ShoppingListItem.batching_enrichment { ... }` to send them as
-one job and one LLM call; `ShoppingList::UpsertItems` and the web recipe add do.
+one job and one LLM call, as `ShoppingList::UpsertItems` does.
 The job runs `IngredientParser` on the squished `"#{details} #{name}"` outside any
 transaction, then locks each row and applies the result only if the row still
 exists, has the same name, and still needs enrichment. It writes with

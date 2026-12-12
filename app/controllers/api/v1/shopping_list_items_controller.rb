@@ -12,12 +12,15 @@ module Api
       end
 
       def create
-        payload_items = ShoppingList::Payload.normalize(params)
+        # Older apps cannot identify which groceries the cook saw.
+        if ActiveModel::Type::Boolean.new.cast(params[:clear_existing])
+          return render_api_error "invalid_shopping_items", error: "Update the app or keep the current list.", status: :unprocessable_entity
+        end
+
+        removals = params.fetch(:remove_client_ids, [])
         result = ShoppingList::UpsertItems.new(
-          user: current_user,
-          cookbook: current_cookbook,
-          items: payload_items,
-          clear_existing: ActiveModel::Type::Boolean.new.cast(params[:clear_existing])
+          user: current_user, cookbook: current_cookbook,
+          items: submitted_items, remove_client_ids: removals
         ).call
 
         unless result.success?
@@ -25,7 +28,9 @@ module Api
           return render_api_error "invalid_shopping_items", error: first_error[:error], errors: result.errors, status: :unprocessable_entity
         end
 
-        render json: result.items.map { |item| ShoppingListItemSerializer.new(item).as_json }, status: :created
+        # A reviewed list may have changed on another device since it was shown.
+        items = removals.any? ? current_cookbook.shopping_list_items.reload : result.items
+        render json: items.map { |item| ShoppingListItemSerializer.new(item).as_json }, status: :created
       end
 
       def update
@@ -82,6 +87,17 @@ module Api
       end
 
       private
+
+      def submitted_items
+        items = params.fetch(:items) { [ params[:item] ].compact }
+        unless items.is_a?(Array) && items.all?(ActionController::Parameters)
+          raise ActionController::ParameterMissing, :items
+        end
+
+        items.map do |item|
+          item.permit(:client_id, :name, :details, :checked_at, :source_recipe_id, :category, :canonical_name).to_h.symbolize_keys
+        end
+      end
 
       # Ingredients from a recipe added to the list and then checked off is the app's
       # inference that the recipe was cooked. It misses cooking from ingredients

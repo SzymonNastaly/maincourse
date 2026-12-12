@@ -3,9 +3,10 @@ import os
 
 protocol ShoppingListServiceProtocol: Sendable {
     func fetchItems() async throws -> [ShoppingListItemResponse]
+    /// Returns the full list for a review with removals, otherwise just the additions.
     func createItems(
         _ items: [ShoppingListItemCreate],
-        clearExisting: Bool
+        removing: [String]
     ) async throws -> [ShoppingListItemResponse]
     func updateItem(id: Int, checked: Bool, checkedAt: Date?, createdAt: Date?) async throws -> ShoppingListItemResponse
     func deleteItem(id: Int) async throws
@@ -35,11 +36,11 @@ final class ShoppingListService: ShoppingListServiceProtocol, @unchecked Sendabl
 
     func createItems(
         _ items: [ShoppingListItemCreate],
-        clearExisting: Bool = false
+        removing: [String] = []
     ) async throws -> [ShoppingListItemResponse] {
         self.logger.info("Creating \(items.count) shopping list items")
 
-        let request = BulkCreateShoppingListItemsRequest(items: items, clearExisting: clearExisting)
+        let request = BulkCreateShoppingListItemsRequest(items: items, removeClientIds: removing)
         let created: [ShoppingListItemResponse] = try await api.request(
             endpoint: "shopping_list_items",
             method: .post,

@@ -112,56 +112,42 @@ struct ShoppingListViewModelTests {
         #expect(vm.needsReviewBeforeAddingRecipeIngredients(now: now))
     }
 
-    @Test func replaceListWithIngredientsClearsOnlyAfterServerAcknowledgement() async {
+    @Test func reviewedRemovalAndAdditionUseOneRequestAndCanBeRetried() async {
         let repo = MockShoppingListRepository()
-        repo.items = [self.makePersisted(clientId: "old", name: "Old milk")]
+        let old = (1 ... 5).map { "old-\($0)" }
+        repo.items = old.map { self.makePersisted(clientId: $0) }
         let service = MockShoppingListService()
-        service.createResult = [self.makeResponse(id: 9, clientId: "new", name: "Flour")]
         let vm = ShoppingListViewModel(repository: repo, service: service)
+        let flour = ShoppingListDraftItem(name: "Flour")
+        let added = self.makeResponse(id: 9, clientId: flour.id.uuidString, name: "Flour")
+        let milk = self.makeResponse(id: 10, clientId: "late", name: "Milk")
+        var requests = 0
+        service.createHandler = { items, removals in
+            requests += 1
+            #expect(removals == old)
+            #expect(items.map(\.clientId) == [flour.id.uuidString])
+            if requests == 1 {
+                throw APIError.networkError(URLError(.timedOut))
+            }
+            return [added, milk]
+        }
 
-        let succeeded = await vm.replaceListWithIngredientsFromRecipe(
-            [ShoppingListDraftItem(name: "Flour")],
-            sourceRecipeId: 42
-        )
-
-        #expect(succeeded)
-        #expect(service.lastCreateClearedExisting)
-        #expect(repo.replaceAllCalled)
-        #expect(repo.items.map(\.name) == ["Flour"])
+        #expect(await !vm.addIngredientsFromRecipe([flour], sourceRecipeId: 42, removing: old))
+        #expect(repo.items.map(\.clientId) == old)
+        #expect(await vm.addIngredientsFromRecipe([flour], sourceRecipeId: 42, removing: old))
+        #expect(requests == 2)
+        #expect(vm.items.map(\.name).sorted() == ["Flour", "Milk"])
     }
 
-    @Test func replaceListWithIngredientsPreservesOldListWhenServerFails() async {
-        let repo = MockShoppingListRepository()
-        repo.items = [self.makePersisted(clientId: "old", name: "Old milk")]
-        let service = MockShoppingListService()
-        service.shouldThrow = true
-        let vm = ShoppingListViewModel(repository: repo, service: service)
-
-        let succeeded = await vm.replaceListWithIngredientsFromRecipe(
-            [ShoppingListDraftItem(name: "Flour")],
-            sourceRecipeId: 42
-        )
-
-        #expect(!succeeded)
-        #expect(!repo.replaceAllCalled)
-        #expect(repo.items.map(\.name) == ["Old milk"])
-    }
-
-    @Test func replacementCacheFailureDoesNotReportTheAcknowledgedServerActionAsFailed() async {
+    @Test func additionReportsLocalFailureButNeverRetriesAnAcknowledgedReview() async {
         let repo = MockShoppingListRepository()
         repo.items = [self.makePersisted(clientId: "old", name: "Old milk")]
         repo.shouldThrowOnSave = true
-        let service = MockShoppingListService()
-        service.createResult = [self.makeResponse(id: 9, clientId: "new", name: "Flour")]
-        let vm = ShoppingListViewModel(repository: repo, service: service)
+        let vm = ShoppingListViewModel(repository: repo, service: MockShoppingListService())
+        let draft = [ShoppingListDraftItem(name: "Flour")]
 
-        let succeeded = await vm.replaceListWithIngredientsFromRecipe(
-            [ShoppingListDraftItem(name: "Flour")],
-            sourceRecipeId: 42
-        )
-
-        #expect(succeeded)
-        #expect(repo.replaceAllCalled)
+        #expect(await !vm.addIngredientsFromRecipe(draft, sourceRecipeId: 42))
+        #expect(await vm.addIngredientsFromRecipe(draft, sourceRecipeId: 42, removing: ["old"]))
         #expect(repo.items.map(\.name) == ["Old milk"])
     }
 
@@ -174,8 +160,8 @@ struct ShoppingListViewModelTests {
         let gate = ShoppingListCreateCallGate()
         let synced = self.makeResponse(id: 1, clientId: "pending", name: "Old milk")
         let replacement = self.makeResponse(id: 2, clientId: "new", name: "Flour")
-        service.createHandler = { _, clearExisting in
-            await gate.handle(clearExisting: clearExisting, response: clearExisting ? [replacement] : [synced])
+        service.createHandler = { _, removals in
+            await gate.handle(removals: removals, response: removals.isEmpty ? [synced] : [replacement])
         }
         let vm = ShoppingListViewModel(repository: repo, service: service)
 
@@ -183,36 +169,36 @@ struct ShoppingListViewModelTests {
         await gate.waitForFirstCall()
         #expect(!vm.hasCompletedShoppingListRefresh)
         let replace = Task {
-            await vm.replaceListWithIngredientsFromRecipe(
+            await vm.addIngredientsFromRecipe(
                 [ShoppingListDraftItem(name: "Flour")],
-                sourceRecipeId: 42
+                sourceRecipeId: 42, removing: ["pending"]
             )
         }
         await Task.yield()
 
-        #expect(await gate.recordedClearFlags() == [false])
+        #expect(await gate.recordedRemovals() == [[]])
         await gate.releaseFirstCall()
         await refresh.value
         #expect(vm.hasCompletedShoppingListRefresh)
         #expect(await replace.value)
-        #expect(await gate.recordedClearFlags() == [false, true])
+        #expect(await gate.recordedRemovals() == [[], ["pending"]])
     }
 }
 
 private actor ShoppingListCreateCallGate {
-    private var clearFlags: [Bool] = []
+    private var calls: [[String]] = []
     private var firstCallContinuation: CheckedContinuation<Void, Never>?
     private var firstCallWaiters: [CheckedContinuation<Void, Never>] = []
 
     func handle(
-        clearExisting: Bool,
+        removals: [String],
         response: [ShoppingListItemResponse]
     ) async -> [ShoppingListItemResponse] {
-        self.clearFlags.append(clearExisting)
+        self.calls.append(removals)
         self.firstCallWaiters.forEach { $0.resume() }
         self.firstCallWaiters = []
 
-        if self.clearFlags.count == 1 {
+        if self.calls.count == 1 {
             await withCheckedContinuation { continuation in
                 self.firstCallContinuation = continuation
             }
@@ -221,7 +207,7 @@ private actor ShoppingListCreateCallGate {
     }
 
     func waitForFirstCall() async {
-        guard self.clearFlags.isEmpty else { return }
+        guard self.calls.isEmpty else { return }
         await withCheckedContinuation { continuation in
             self.firstCallWaiters.append(continuation)
         }
@@ -232,7 +218,7 @@ private actor ShoppingListCreateCallGate {
         self.firstCallContinuation = nil
     }
 
-    func recordedClearFlags() -> [Bool] {
-        self.clearFlags
+    func recordedRemovals() -> [[String]] {
+        self.calls
     }
 }

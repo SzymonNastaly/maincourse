@@ -52,30 +52,6 @@ class ShoppingList::UpsertItemsTest < ActiveSupport::TestCase
     end
   end
 
-  test "clear_existing replaces list and rolls back on invalid item" do
-    existing_ids = @cookbook.shopping_list_items.ids
-
-    failed = ShoppingList::UpsertItems.new(
-      user: @user,
-      cookbook: @cookbook,
-      items: [ { client_id: "fresh-1", name: "Fresh milk" }, { client_id: "", name: "" } ],
-      clear_existing: true
-    ).call
-
-    assert_not failed.success?
-    assert_equal existing_ids.sort, @cookbook.shopping_list_items.reload.ids.sort
-
-    replaced = ShoppingList::UpsertItems.new(
-      user: @user,
-      cookbook: @cookbook,
-      items: [ { client_id: "fresh-1", name: "Fresh milk" } ],
-      clear_existing: true
-    ).call
-
-    assert replaced.success?
-    assert_equal [ "Fresh milk" ], @cookbook.shopping_list_items.reload.pluck(:name)
-  end
-
   test "upserts by client_id updating and clearing checked_at and details" do
     existing = ShoppingListItem.create!(
       cookbook: @cookbook,
@@ -199,7 +175,7 @@ class ShoppingList::UpsertItemsTest < ActiveSupport::TestCase
     too_many = (1..(ShoppingList::UpsertItems::MAX_ITEMS_PER_REQUEST + 1)).map { |i| { client_id: "cap-#{i}", name: "Item #{i}" } }
 
     assert_no_enqueued_jobs only: EnrichShoppingListItemsJob do
-      result = ShoppingList::UpsertItems.new(user: @user, cookbook: @cookbook, items: too_many, clear_existing: true).call
+      result = ShoppingList::UpsertItems.new(user: @user, cookbook: @cookbook, items: too_many, remove_client_ids: [ "client-milk" ]).call
       assert_not result.success?
       assert_equal "Too many items (maximum is #{ShoppingList::UpsertItems::MAX_ITEMS_PER_REQUEST})", result.errors.first[:error]
     end

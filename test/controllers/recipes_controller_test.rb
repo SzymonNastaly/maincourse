@@ -44,7 +44,7 @@ class RecipesControllerTest < ActionDispatch::IntegrationTest
 
   # --- Show ----------------------------------------------------------------
 
-  test "the add-to-list dialog posts each ingredient's name and POSIX details, staples unticked" do
+  test "the add-to-list dialog submits ingredient IDs, with localized previews and staples unticked" do
     @recipe.update!(ingredient_lines: [ "1,5 EL Olivenöl", "Salz", "Pfeffer, frisch" ])
     olive_oil, salt, pepper = @recipe.ingredients.reload
     olive_oil.update!(name: "Olivenöl", amount: 1.5, unit: "EL", note: "extra vergine", canonical_name: "olive oil")
@@ -54,17 +54,13 @@ class RecipesControllerTest < ActionDispatch::IntegrationTest
     get recipe_path(@recipe), headers: { "Accept-Language" => "de" }
 
     rows = css_select("#add-to-list [data-list-review-target=row]").map do |row|
-      [
-        row.at_css("input[name='items[][name]']")["value"],
-        row.at_css("input[name='items[][details]']")["value"],
-        row.at_css("[data-detail-preview]").text,
-        row.at_css("input[type=checkbox]").key?("checked")
-      ]
+      input = row.at_css("input[name='ingredient_ids[]']")
+      [ input["value"].to_i, row.text.squish, input.key?("checked") ]
     end
     assert_equal [
-      [ "Olivenöl", "1.5 EL, extra vergine", "1,5 EL, extra vergine", true ],
-      [ "Salz", "", "", false ],
-      [ "Pfeffer", "frisch", "frisch", true ]
+      [ olive_oil.id, "Olivenöl 1,5 EL, extra vergine", true ],
+      [ salt.id, "Salz", false ],
+      [ pepper.id, "Pfeffer frisch", true ]
     ], rows
   end
 
