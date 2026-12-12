@@ -1,59 +1,64 @@
 import { Controller } from "@hotwired/stimulus"
 
-// The add-to-shopping-list review step: server-rendered policy picks the initial
-// selection, and the button says how many will actually be added.
 export default class extends Controller {
-  static targets = ["row", "count", "submit", "review", "confirmation", "confirmationHeading"]
-  static values = { oldestCreatedAt: String }
+  static targets = ["row", "count", "submit", "review", "existing", "heading", "group",
+                    "cancel", "back", "all", "removal", "removed"]
+  static values = { due: String }
 
   connect() {
-    this.confirmed = false
     this.update()
   }
 
+  update() {
+    const count = this.rowTargets.filter(row => row.querySelector("input").checked).length
+    this.countTarget.textContent = count
+    this.submitTarget.disabled = count === 0
+  }
+
+  // Keep the exact rows being reviewed while a collaborator changes the list.
+  preserve(event) {
+    if (this.element.open && event.target.action === "refresh") event.preventDefault()
+  }
+
   submit(event) {
-    if (!this.needsReview() || this.confirmed) return
+    if (this.reviewTarget.hidden || !this.dueValue || Date.now() <= Date.parse(this.dueValue)) return
 
     event.preventDefault()
-    this.reviewTarget.classList.add("hidden")
-    this.confirmationTarget.classList.remove("hidden")
-    this.confirmationHeadingTarget.focus()
+    this.reviewTarget.hidden = this.cancelTarget.hidden = true
+    this.existingTarget.hidden = this.backTarget.hidden = false
+    this.headingTarget.focus()
   }
 
-  confirm() {
-    this.confirmed = true
-  }
-
-  returnToReview() {
-    this.confirmationTarget.classList.add("hidden")
-    this.reviewTarget.classList.remove("hidden")
+  back() {
+    if (this.existingTarget.hidden) return this.element.close()
+    this.reset()
     this.submitTarget.focus()
   }
 
-  needsReview() {
-    if (!this.hasOldestCreatedAtValue) return false
-
-    const oldestCreatedAt = Date.parse(this.oldestCreatedAtValue)
-    const reviewAge = 36 * 60 * 60 * 1000
-    return oldestCreatedAt < Date.now() - reviewAge
+  reset() {
+    this.reviewTarget.hidden = this.cancelTarget.hidden = false
+    this.existingTarget.hidden = this.backTarget.hidden = true
+    this.mark(this.groupTargets, false)
   }
 
-  update() {
-    let included = 0
+  toggleAll() {
+    this.mark(this.groupTargets, this.allTarget.ariaPressed !== "true")
+  }
 
-    this.rowTargets.forEach((row) => {
-      const checked = row.querySelector("input[type=checkbox]")?.checked ?? false
-      if (checked) included += 1
+  toggle(event) {
+    const group = event.currentTarget.closest("[data-list-review-target=group]")
+    this.mark([group], group.querySelector("fieldset").disabled)
+  }
 
-      // Disabled fields are not submitted, which keeps name/details paired up.
-      row.querySelectorAll("input[type=hidden]").forEach((field) => {
-        field.disabled = !checked
-      })
-
-      row.classList.toggle("opacity-45", !checked)
-    })
-
-    if (this.hasCountTarget) this.countTarget.textContent = String(included)
-    if (this.hasSubmitTarget) this.submitTarget.disabled = included === 0
+  mark(groups, removing) {
+    // Disabled fieldsets keep unmarked IDs out of the form.
+    for (const group of groups) {
+      group.querySelector("fieldset").disabled = !removing
+      group.querySelector("button").ariaPressed = String(removing)
+    }
+    const count = this.existingTarget.querySelectorAll("fieldset:enabled input").length
+    this.allTarget.ariaPressed = String(!this.existingTarget.querySelector("fieldset:disabled"))
+    this.removalTarget.hidden = count === 0
+    this.removedTarget.textContent = count
   }
 }

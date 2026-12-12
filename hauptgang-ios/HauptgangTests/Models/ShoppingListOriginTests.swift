@@ -27,9 +27,11 @@ struct ShoppingListOriginTests {
     }
 
     @Test func groupsRecipeItemsByRecipeAndManualItemsByDayNewestFirst() {
+        let orzo = self.item("Orzo", hoursAgo: 120, recipe: 7)
+        orzo.details = "375 g"
         let groups = ShoppingListOrigin.groups(
             of: [
-                self.item("Orzo", hoursAgo: 120, recipe: 7),
+                orzo,
                 self.item("Basil", hoursAgo: 119, recipe: 7),
                 self.item("Soap", hoursAgo: 72.5),
                 self.item("Coffee", hoursAgo: 72),
@@ -39,11 +41,11 @@ struct ShoppingListOriginTests {
             calendar: self.calendar
         )
 
-        #expect(groups.map { $0.items.map(\.name) } == [
+        #expect(groups.map { $0.items.map(\.label) } == [
             ["Milk"],
             ["Lemons"],
             ["Soap", "Coffee"],
-            ["Orzo", "Basil"]
+            ["Orzo 375 g", "Basil"]
         ])
         #expect(groups[1].source == .recipe(id: 9))
         #expect(groups[3].addedAt == self.now.addingTimeInterval(-119 * 60 * 60))

@@ -23,7 +23,7 @@ class ShoppingListItemsControllerTest < ActionDispatch::IntegrationTest
     assert_no_match shopping_list_items(:other_user_item).name, response.body
   end
 
-  test "index does not disclose source_recipe name from another cookbook" do
+  test "the list and recipe review hide recipe names from another cookbook" do
     other_recipe = recipes(:two)
     @cookbook.shopping_list_items.create!(
       name: "Secret Ingredient",
@@ -31,11 +31,12 @@ class ShoppingListItemsControllerTest < ActionDispatch::IntegrationTest
       source_recipe_id: other_recipe.id
     )
 
-    get shopping_list_items_path
-
-    assert_response :success
-    assert_match "Secret Ingredient", response.body
-    assert_no_match other_recipe.name, response.body
+    [ shopping_list_items_path, recipe_path(recipes(:one)) ].each do |page|
+      get page
+      assert_response :success
+      assert_match "Secret Ingredient", response.body
+      assert_no_match other_recipe.name, response.body
+    end
   end
 
   test "create adds an item with a generated client id" do

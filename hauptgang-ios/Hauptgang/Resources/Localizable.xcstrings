@@ -1541,28 +1541,7 @@
         }
       }
     },
-    "Clear list and add %lld" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Liste leeren und %lld hinzufügen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clear list and add %lld"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wyczyść listę i dodaj %lld"
-          }
-        }
-      }
-    },
+
     "Close" : {
       "localizations" : {
         "de" : {
@@ -2070,24 +2049,24 @@
         }
       }
     },
-    "Could not replace the shopping list. Your existing items were kept." : {
+    "Couldn’t confirm the update. Check your list and try again." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Einkaufsliste konnte nicht ersetzt werden. Deine bisherigen Artikel wurden behalten."
+            "value" : "Änderung nicht bestätigt. Prüfe deine Liste und versuche es erneut."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Could not replace the shopping list. Your existing items were kept."
+            "value" : "Couldn’t confirm the update. Check your list and try again."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nie udało się zastąpić listy zakupów. Dotychczasowe produkty zostały zachowane."
+            "value" : "Nie udało się potwierdzić zmiany. Sprawdź listę i spróbuj ponownie."
           }
         }
       }
@@ -3857,28 +3836,7 @@
         }
       }
     },
-    "Keep the list if you still need these, or clear it and start fresh." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Behalte die Liste, wenn du das noch brauchst, oder leere sie und fang neu an."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keep the list if you still need these, or clear it and start fresh."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zachowaj listę, jeśli nadal tego potrzebujesz, albo wyczyść ją i zacznij od nowa."
-          }
-        }
-      }
-    },
+
     "Keep this recipe" : {
       "localizations" : {
         "de" : {
@@ -5598,6 +5556,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usuń"
+          }
+        }
+      }
+    },
+    "Remove %lld · Add %lld" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld entfernen · %lld hinzufügen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove %lld · Add %lld"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuń %lld · Dodaj %lld"
           }
         }
       }
@@ -7887,28 +7867,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zaktualizuj MainCourse, aby kontynuować, lub zaloguj się dotychczasową metodą."
-          }
-        }
-      }
-    },
-    "Update list and add %lld" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Liste aktualisieren und %lld hinzufügen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Update list and add %lld"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zaktualizuj listę i dodaj %lld"
           }
         }
       }

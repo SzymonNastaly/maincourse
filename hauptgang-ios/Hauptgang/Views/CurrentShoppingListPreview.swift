@@ -3,7 +3,7 @@ import SwiftUI
 
 /// What is still to buy, grouped by where it came from, so the cook can decide
 /// whether the list is leftovers from a cooked recipe or things they still need.
-struct ShoppingListOrigin: Identifiable, Equatable {
+struct ShoppingListOrigin: Identifiable, Hashable {
     enum Source: Hashable {
         /// Typed in by hand on one calendar day.
         case manual(day: Date)
@@ -17,10 +17,14 @@ struct ShoppingListOrigin: Identifiable, Equatable {
         }
     }
 
-    struct Item: Identifiable, Equatable {
+    struct Item: Hashable {
         let id: String
-        let name: String
-        let details: String?
+        let label: String
+
+        init(_ item: PersistedShoppingListItem) {
+            self.id = item.clientId
+            self.label = [item.name, item.details].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+        }
     }
 
     let source: Source
@@ -46,7 +50,7 @@ struct ShoppingListOrigin: Identifiable, Equatable {
             ShoppingListOrigin(
                 source: source,
                 addedAt: members.map(\.createdAt).max() ?? .distantPast,
-                items: members.map { Item(id: $0.clientId, name: $0.name, details: $0.details) }
+                items: members.map(Item.init)
             )
         }
         // Equal times are rare but real (a recipe and a manual item from one sync);
@@ -61,37 +65,34 @@ struct ShoppingListOrigin: Identifiable, Equatable {
 struct CurrentShoppingListPreview: View {
     @Environment(\.modelContext) private var modelContext
 
-    let items: [PersistedShoppingListItem]
+    let groups: [ShoppingListOrigin]
     let addCount: Int
-    let isReplacing: Bool
-    let replacementError: String?
-    /// Receives the items in the groups marked for removal.
-    let onKeep: ([PersistedShoppingListItem]) -> Void
-    let onClear: () -> Void
+    let isSaving: Bool
+    let saveError: String?
+    let onAdd: ([String]) -> Void
 
     @State private var recipeNames: [Int: String] = [:]
     @State private var removing: Set<ShoppingListOrigin.Source> = []
 
-    private var groups: [ShoppingListOrigin] {
-        ShoppingListOrigin.groups(of: self.items)
-    }
-
     var body: some View {
-        let groups = self.groups
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    Text("\(groups.reduce(0) { $0 + $1.items.count }) items still to buy")
-                        .font(.title3.weight(.semibold))
+                HStack {
+                    Text("\(self.groups.reduce(0) { $0 + $1.items.count }) items still to buy")
+                        .font(.headline)
                         .foregroundStyle(Color.mcInk)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Keep the list if you still need these, or clear it and start fresh.")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.mcBody)
+                    Spacer()
+                    let allMarked = self.removing.count == self.groups.count
+                    Button(allMarked ? "Undo" : "Remove All") {
+                        self.removing = allMarked ? [] : Set(self.groups.map(\.id))
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(allMarked ? Color.mcAccent : Color.mcDanger)
+                    .frame(minHeight: 44)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
 
-                ForEach(groups) { group in
+                ForEach(self.groups) { group in
                     OriginCard(
                         group: group,
                         title: self.title(for: group.source),
@@ -110,25 +111,27 @@ struct CurrentShoppingListPreview: View {
         .readableContentWidth()
         .background(Color.mcCanvas.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) {
-            self.actions(groups)
+            self.actions
         }
         .navigationTitle("Your Shopping List")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(self.isReplacing)
-        .onChange(of: self.replacementError) { _, error in
+        .navigationBarBackButtonHidden(self.isSaving)
+        .onChange(of: self.saveError) { _, error in
             if let error {
                 AccessibilityNotification.Announcement(error).post()
             }
         }
-        .task(id: groups.map(\.id)) {
-            self.recipeNames = self.fetchRecipeNames(for: groups)
+        .disabled(self.isSaving)
+        .task {
+            self.recipeNames = self.fetchRecipeNames(for: self.groups)
         }
     }
 
-    private func actions(_ groups: [ShoppingListOrigin]) -> some View {
-        VStack(spacing: Theme.Spacing.sm) {
-            if let replacementError {
-                Text(replacementError)
+    private var actions: some View {
+        let removedIDs = self.groups.filter { self.removing.contains($0.source) }.flatMap { $0.items.map(\.id) }
+        return VStack(spacing: Theme.Spacing.sm) {
+            if let saveError {
+                Text(saveError)
                     .font(.subheadline)
                     .foregroundStyle(Color.mcDanger)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -136,30 +139,19 @@ struct CurrentShoppingListPreview: View {
             }
 
             Button {
-                self.onKeep(self.itemsToRemove(in: groups))
+                self.onAdd(removedIDs)
             } label: {
-                if groups.contains(where: { self.removing.contains($0.source) }) {
-                    Text("Update list and add \(self.addCount)")
-                } else {
+                if self.isSaving {
+                    ProgressView().tint(Color.white)
+                } else if removedIDs.isEmpty {
                     Text("Keep list and add \(self.addCount)")
+                } else {
+                    Text("Remove \(removedIDs.count) · Add \(self.addCount)")
                 }
             }
             .primaryButton()
             .accessibilityIdentifier("shopping-list-keep-and-add")
-
-            Button(action: self.onClear) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    if self.isReplacing {
-                        ProgressView()
-                    }
-                    Text("Clear list and add \(self.addCount)")
-                        .foregroundStyle(Color.mcDanger)
-                }
-            }
-            .outlineButton()
-            .accessibilityIdentifier("shopping-list-clear-and-add")
         }
-        .disabled(self.isReplacing)
         .padding(.horizontal, Theme.Spacing.lg)
         .padding(.top, Theme.Spacing.md)
         .padding(.bottom, Theme.Spacing.sm)
@@ -170,13 +162,6 @@ struct CurrentShoppingListPreview: View {
                 .overlay(alignment: .top) { Color.mcHairline.frame(height: 1) }
                 .ignoresSafeArea()
         }
-    }
-
-    private func itemsToRemove(in groups: [ShoppingListOrigin]) -> [PersistedShoppingListItem] {
-        let clientIds = Set(
-            groups.filter { self.removing.contains($0.source) }.flatMap { $0.items.map(\.id) }
-        )
-        return self.items.filter { clientIds.contains($0.clientId) }
     }
 
     private func title(for source: ShoppingListOrigin.Source) -> String {
@@ -238,11 +223,11 @@ private struct OriginCard: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(self.isRemoving ? Color.mcBody : Color.mcInk)
                         .strikethrough(self.isRemoving, color: Color.mcBody)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     self.subtitle
                         .font(.footnote)
                         .foregroundStyle(self.isRemoving ? Color.mcDanger : Color.mcBody)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
 
@@ -252,7 +237,8 @@ private struct OriginCard: View {
                     Text(self.isRemoving ? "Undo" : "Remove")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(self.isRemoving ? Color.mcAccent : Color.mcDanger)
-                        .padding(.horizontal, 12)
+                        .frame(minWidth: 56)
+                        .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(
                             self.isRemoving ? Color.mcAccentTint : Color.mcDangerTint,
@@ -261,19 +247,16 @@ private struct OriginCard: View {
                         .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
+                .fixedSize()
                 .accessibilityHint(self
                     .isRemoving ? "" : String(localized: "Removes this group when you add the recipe"))
             }
 
-            if !self.isRemoving {
-                WordFlowLayout(wordSpacing: 6, lineSpacing: 6) {
-                    ForEach(self.group.items) { item in
-                        ItemChip(item: item)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                .transition(.opacity)
-            }
+            Text(verbatim: self.group.items.map(\.label).joined(separator: " · "))
+                .font(.subheadline)
+                .foregroundStyle(Color.mcBody)
+                .strikethrough(self.isRemoving)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(Theme.Spacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -283,26 +266,6 @@ private struct OriginCard: View {
                 .stroke(Color.mcHairline, lineWidth: 1)
         }
         .accessibilityElement(children: .contain)
-    }
-}
-
-private struct ItemChip: View {
-    let item: ShoppingListOrigin.Item
-
-    private var label: Text {
-        let name = Text(verbatim: self.item.name).foregroundStyle(Color.mcInk)
-        guard let details = self.item.details?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !details.isEmpty else { return name }
-        return name + Text(verbatim: " \(details)").foregroundStyle(Color.mcBody)
-    }
-
-    var body: some View {
-        self.label
-            .font(.subheadline)
-            .lineLimit(2)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Color.mcSunken, in: .rect(cornerRadius: Theme.Radius.control))
     }
 }
 
@@ -322,7 +285,7 @@ private struct ItemChip: View {
     ]
     NavigationStack {
         CurrentShoppingListPreview(
-            items: items, addCount: 6, isReplacing: false, replacementError: nil, onKeep: { _ in }, onClear: {}
+            groups: ShoppingListOrigin.groups(of: items), addCount: 6, isSaving: false, saveError: nil, onAdd: { _ in }
         )
     }
     .modelContainer(for: [PersistedShoppingListItem.self, PersistedRecipe.self], inMemory: true)

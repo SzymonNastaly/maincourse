@@ -163,7 +163,6 @@ de:
     to_buy_in_html: "%{number} zu kaufen in %{name}"
     add_item: Eintrag hinzufügen
     add: Hinzufügen
-    to_buy: Zu kaufen
     nothing_to_buy: Nichts mehr zu kaufen.
     already_got: Schon besorgt
     checked_items_hint: Abgehakte Einträge verschwinden eine Stunde nach dem Abhaken.
@@ -183,10 +182,11 @@ de:
     staples_hint: Übliche Grundzutaten sind standardmäßig abgewählt. Wähle alles aus, was du brauchst.
     add_named_item: "%{name} hinzufügen"
     add_count_html: "%{number} hinzufügen"
-    fresh_list: Neue Einkaufsliste beginnen?
-    fresh_list_hint: Einige Einträge stehen seit mehr als 36 Stunden auf der Liste. Die gesamte Liste leeren, bevor diese Zutaten hinzugefügt werden?
-    keep_and_add: Behalten und hinzufügen
-    clear_and_add: Leeren und hinzufügen
+    back: Zurück
+    remove_count_html: "%{number} entfernen"
+    still_to_buy: Noch zu kaufen
+    by_hand: "Von Hand hinzugefügt · %{date}"
+    undo: Rückgängig
     importing: Wird importiert…
     recipe_actions: Rezeptaktionen
     open_recipe: Rezept öffnen
@@ -319,6 +319,7 @@ de:
       type_item: Gib etwas zum Hinzufügen ein.
       list_cleared: Einkaufsliste geleert.
       item_unavailable: Dieser Eintrag steht nicht mehr auf der Liste.
+      list_update_failed: Liste konnte nicht aktualisiert werden. Prüfe die Zutaten und versuche es erneut.
       nothing_selected: Nichts ausgewählt.
       recipe_not_in_cookbook: Dieses Rezept ist nicht in diesem Kochbuch.
       recipe_saved: Rezept gespeichert.

@@ -5,7 +5,6 @@ import SwiftData
 @MainActor
 final class MockShoppingListRepository: ShoppingListRepositoryProtocol {
     var items: [PersistedShoppingListItem] = []
-    var replaceAllCalled = false
     var shouldThrowOnSave = false
 
     func configure(modelContext _: ModelContext) {}
@@ -14,14 +13,16 @@ final class MockShoppingListRepository: ShoppingListRepositoryProtocol {
         self.items
     }
 
-    func saveItems(_ serverItems: [ShoppingListItemResponse], pruneOrphans: Bool) throws {
+    func saveItems(_ serverItems: [ShoppingListItemResponse], as merge: ShoppingListMerge) throws {
         if self.shouldThrowOnSave {
             throw MockShoppingListRepoError.testError
         }
 
-        if pruneOrphans {
+        if case let .snapshot(removing) = merge {
             let serverClientIds = Set(serverItems.map(\.clientId))
-            self.items.removeAll { $0.syncState == .synced && !serverClientIds.contains($0.clientId) }
+            self.items.removeAll {
+                ($0.syncState == .synced || removing.contains($0.clientId)) && !serverClientIds.contains($0.clientId)
+            }
         }
 
         for response in serverItems {
@@ -101,14 +102,6 @@ final class MockShoppingListRepository: ShoppingListRepositoryProtocol {
 
     func getPendingUpdates() throws -> [PersistedShoppingListItem] {
         self.items.filter { $0.syncState == .pendingUpdate }
-    }
-
-    func replaceAll(with serverItems: [ShoppingListItemResponse]) throws {
-        self.replaceAllCalled = true
-        if self.shouldThrowOnSave {
-            throw MockShoppingListRepoError.testError
-        }
-        self.items = serverItems.map { PersistedShoppingListItem(from: $0) }
     }
 
     func clearAll() throws {

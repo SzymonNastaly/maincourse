@@ -61,7 +61,7 @@ final class ShoppingListViewModel {
         do {
             try await self.networkGate.withLock {
                 let apiItems = try await service.fetchItems()
-                try self.repository.saveItems(apiItems, pruneOrphans: true)
+                try self.repository.saveItems(apiItems, as: .snapshot(removing: []))
                 try self.repository.deleteStaleItems()
                 self.loadCachedItems()
             }
@@ -73,42 +73,37 @@ final class ShoppingListViewModel {
         }
     }
 
-    func addIngredientsFromRecipe(_ items: [ShoppingListDraftItem], sourceRecipeId: Int?) {
-        let newItems = self.recipeIngredientCreates(items, sourceRecipeId: sourceRecipeId)
-        guard !newItems.isEmpty else { return }
-
-        do {
-            try self.repository.addLocalItems(newItems)
-            self.loadCachedItems()
-            Task { await self.syncAddedItems() }
-        } catch {
-            self.logger.error("Failed to add ingredients: \(error.localizedDescription)")
-        }
-    }
-
-    func replaceListWithIngredientsFromRecipe(
+    func addIngredientsFromRecipe(
         _ items: [ShoppingListDraftItem],
-        sourceRecipeId: Int?
+        sourceRecipeId: Int,
+        removing: [String] = []
     ) async -> Bool {
         let newItems = self.recipeIngredientCreates(items, sourceRecipeId: sourceRecipeId)
         guard !newItems.isEmpty else { return false }
 
         do {
-            return try await self.networkGate.withLock {
-                let created = try await self.service.createItems(newItems, clearExisting: true)
-                do {
-                    try self.repository.replaceAll(with: created)
-                    self.loadCachedItems()
-                } catch {
-                    self.logger
-                        .error(
-                            "Server replaced shopping list but local cache update failed: \(error.localizedDescription)"
-                        )
+            if removing.isEmpty {
+                // Additions work offline. Removals wait for a single server acknowledgement.
+                try self.repository.addLocalItems(newItems)
+                self.loadCachedItems()
+                Task { await self.syncAddedItems() }
+            } else {
+                try await self.networkGate.withLock {
+                    let list = try await self.service.createItems(newItems, removing: removing)
+                    do {
+                        try self.repository.saveItems(list, as: .snapshot(removing: Set(removing)))
+                        self.loadCachedItems()
+                    } catch {
+                        self.logger.error("List saved on server but cache update failed: \(error.localizedDescription)")
+                    }
+                    if list.contains(where: { $0.categoryPending == true }) {
+                        self.scheduleCategoryRefresh()
+                    }
                 }
-                return true
             }
+            return true
         } catch {
-            self.logger.error("Failed to replace shopping list: \(error.localizedDescription)")
+            self.logger.error("Failed to add ingredients: \(error.localizedDescription)")
             return false
         }
     }
@@ -144,14 +139,8 @@ final class ShoppingListViewModel {
         do {
             try self.repository.updateItem(clientId: clientId, checkedAt: newCheckedAt)
 
-            if isChecking {
-                withAnimation(.snappy(duration: 0.35)) {
-                    self.loadCachedItems()
-                }
-            } else {
-                withAnimation(.snappy(duration: 0.35)) {
-                    self.loadCachedItems()
-                }
+            withAnimation(.snappy(duration: 0.35)) {
+                self.loadCachedItems()
             }
 
             Task { await self.syncPendingChanges() }
@@ -232,8 +221,8 @@ final class ShoppingListViewModel {
                         )
                     }
 
-                    let created = try await service.createItems(payload, clearExisting: false)
-                    try self.repository.saveItems(created, pruneOrphans: false)
+                    let created = try await service.createItems(payload, removing: [])
+                    try self.repository.saveItems(created, as: .additions)
                     categoryPending = created.contains { $0.categoryPending == true }
                 }
 
@@ -292,7 +281,7 @@ final class ShoppingListViewModel {
 
     private func recipeIngredientCreates(
         _ items: [ShoppingListDraftItem],
-        sourceRecipeId: Int?
+        sourceRecipeId: Int
     ) -> [ShoppingListItemCreate] {
         items.compactMap { item in
             let name = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -301,7 +290,7 @@ final class ShoppingListViewModel {
             let details = (trimmedDetails?.isEmpty == false) ? trimmedDetails : nil
 
             return ShoppingListItemCreate(
-                clientId: UUID().uuidString,
+                clientId: item.id.uuidString,
                 name: name,
                 details: details,
                 checkedAt: nil,

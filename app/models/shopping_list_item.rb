@@ -22,7 +22,6 @@ class ShoppingListItem < ApplicationRecord
   scope :unchecked, -> { where(checked_at: nil) }
   scope :checked, -> { where.not(checked_at: nil) }
   scope :stale_checked, -> { where("checked_at < ?", 1.hour.ago) }
-  scope :old_for_recipe_addition, -> { where("created_at < ?", RECIPE_ADDITION_REVIEW_AGE.ago) }
 
   def self.cleanup_stale_checked_for(cookbook)
     cookbook.shopping_list_items.checked.stale_checked.destroy_all
@@ -40,6 +39,10 @@ class ShoppingListItem < ApplicationRecord
 
   def enrichment_input
     [ details.presence, name ].compact.join(" ").squish
+  end
+
+  def visible_source_recipe
+    source_recipe if source_recipe&.cookbook_id == cookbook_id
   end
 
   # Collects the enrichment jobs of every item saved in the block into one job
@@ -95,7 +98,7 @@ class ShoppingListItem < ApplicationRecord
     return nil if source_recipe.nil?
 
     source_recipe.ingredients
-      .where("lower(name) = lower(?)", name.to_s.strip)
+      .where("lower(name) = lower(:item) OR lower(raw) = lower(:item)", item: name.to_s.strip)
       .detect { |ingredient| !ingredient.needs_enrichment? }
   end
 

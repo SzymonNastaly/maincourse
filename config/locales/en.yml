@@ -163,7 +163,6 @@ en:
     to_buy_in_html: "%{number} to buy in %{name}"
     add_item: Add an item
     add: Add
-    to_buy: To buy
     nothing_to_buy: Nothing left to buy.
     already_got: Already got
     checked_items_hint: Ticked items disappear an hour after you tick them.
@@ -183,10 +182,11 @@ en:
     staples_hint: Common staples are excluded by default. Include anything you need.
     add_named_item: Add %{name}
     add_count_html: Add %{number}
-    fresh_list: Start a fresh shopping list?
-    fresh_list_hint: Some items have been here for more than 36 hours. Clear the whole list before adding these ingredients?
-    keep_and_add: Keep and add
-    clear_and_add: Clear and add
+    back: Back
+    remove_count_html: "Remove %{number}"
+    still_to_buy: Still to buy
+    by_hand: "Added by hand · %{date}"
+    undo: Undo
     importing: Importing…
     recipe_actions: Recipe actions
     open_recipe: Open recipe
@@ -319,6 +319,7 @@ en:
       type_item: Type something to add.
       list_cleared: Shopping list cleared.
       item_unavailable: That item is no longer on the list.
+      list_update_failed: Couldn’t update the list. Review the ingredients and try again.
       nothing_selected: Nothing selected.
       recipe_not_in_cookbook: That recipe is not in this cookbook.
       recipe_saved: Recipe saved.

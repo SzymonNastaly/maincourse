@@ -4,11 +4,10 @@ import Foundation
 final class MockShoppingListService: ShoppingListServiceProtocol, @unchecked Sendable {
     var fetchResult: [ShoppingListItemResponse] = []
     var createResult: [ShoppingListItemResponse] = []
-    var createHandler: (([ShoppingListItemCreate], Bool) async throws -> [ShoppingListItemResponse])?
+    var createHandler: (([ShoppingListItemCreate], [String]) async throws -> [ShoppingListItemResponse])?
     var updateResult: ShoppingListItemResponse?
 
     var updateCallCount = 0
-    var lastCreateClearedExisting = false
 
     var shouldThrow = false
     var errorToThrow: Error = APIError.networkError(URLError(.notConnectedToInternet))
@@ -22,11 +21,10 @@ final class MockShoppingListService: ShoppingListServiceProtocol, @unchecked Sen
 
     func createItems(
         _ items: [ShoppingListItemCreate],
-        clearExisting: Bool
+        removing: [String]
     ) async throws -> [ShoppingListItemResponse] {
-        self.lastCreateClearedExisting = clearExisting
         if let createHandler {
-            return try await createHandler(items, clearExisting)
+            return try await createHandler(items, removing)
         }
         if self.shouldThrow {
             throw self.errorToThrow

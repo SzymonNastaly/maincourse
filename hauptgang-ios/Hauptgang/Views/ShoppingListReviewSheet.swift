@@ -8,9 +8,9 @@ struct ShoppingListReviewSheet: View {
 
     @State private var items: [ShoppingListDraftItem]
     @State private var checkedSectionExpanded = true
-    @State private var showsCurrentList = false
-    @State private var isReplacing = false
-    @State private var replacementError: String?
+    @State private var review: [ShoppingListOrigin]?
+    @State private var isSaving = false
+    @State private var saveError: String?
 
     init(
         recipeId: Int,
@@ -26,29 +26,8 @@ struct ShoppingListReviewSheet: View {
         self.items.filter { !$0.isChecked }
     }
 
-    private var checkedItems: [ShoppingListDraftItem] {
-        self.items.filter(\.isChecked)
-    }
-
-    private var addButtonTitle: LocalizedStringKey {
-        "Add \(self.uncheckedItems.count)"
-    }
-
-    private var displayUncheckedItems: [ShoppingListDisplayItem] {
-        self.uncheckedItems.map { item in
-            ShoppingListDisplayItem(
-                id: item.id.uuidString,
-                name: item.name,
-                details: item.details,
-                isChecked: item.isChecked,
-                onTap: { self.toggleItem(item) },
-                onDelete: nil
-            )
-        }
-    }
-
-    private var displayCheckedItems: [ShoppingListDisplayItem] {
-        self.checkedItems.map { item in
+    private func displayItems(checked: Bool) -> [ShoppingListDisplayItem] {
+        self.items.filter { $0.isChecked == checked }.map { item in
             ShoppingListDisplayItem(
                 id: item.id.uuidString,
                 name: item.name,
@@ -64,14 +43,18 @@ struct ShoppingListReviewSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: Theme.Spacing.md) {
+                    if self.review == nil, let saveError {
+                        Text(saveError).foregroundStyle(Color.mcDanger)
+                    }
+
                     Text("Common staples are excluded by default. Include anything you need.")
                         .font(.subheadline)
                         .foregroundStyle(Color.mcBody)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     ShoppingListSectionsContent(
-                        uncheckedItems: self.displayUncheckedItems,
-                        checkedItems: self.displayCheckedItems,
+                        uncheckedItems: self.displayItems(checked: false),
+                        checkedItems: self.displayItems(checked: true),
                         checkedSectionExpanded: self.$checkedSectionExpanded
                     ) {
                         EmptyView()
@@ -84,42 +67,32 @@ struct ShoppingListReviewSheet: View {
             .background(Color.mcCanvas.ignoresSafeArea())
             .navigationTitle("Add to Shopping List")
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(isPresented: self.$showsCurrentList) {
-                self.currentList
+            .navigationDestination(item: self.$review) { groups in
+                CurrentShoppingListPreview(
+                    groups: groups, addCount: self.uncheckedItems.count,
+                    isSaving: self.isSaving, saveError: self.saveError, onAdd: self.add
+                )
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Cancel") {
                         self.dismiss()
                     }
-                    .disabled(self.isReplacing)
+                    .disabled(self.isSaving)
                 }
 
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(self.addButtonTitle) {
-                        self.confirmAdd()
-                    }
-                    .disabled(
-                        self.uncheckedItems.isEmpty ||
-                            self.isReplacing ||
-                            !self.shoppingListViewModel.hasCompletedShoppingListRefresh
-                    )
+                    Button("Add \(self.uncheckedItems.count)", action: self.confirmAdd)
+                        .disabled(
+                            self.uncheckedItems.isEmpty ||
+                                self.isSaving ||
+                                !self.shoppingListViewModel.hasCompletedShoppingListRefresh
+                        )
                 }
             }
         }
         .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(self.isReplacing)
-    }
-
-    private var currentList: some View {
-        CurrentShoppingListPreview(
-            items: self.shoppingListViewModel.items,
-            addCount: self.uncheckedItems.count,
-            isReplacing: self.isReplacing,
-            replacementError: self.replacementError,
-            onKeep: { self.keepAndAdd(removing: $0) },
-            onClear: { Task { await self.clearAndAdd() } }
-        )
+        .interactiveDismissDisabled(self.isSaving)
     }
 
     private func toggleItem(_ item: ShoppingListDraftItem) {
@@ -133,40 +106,28 @@ struct ShoppingListReviewSheet: View {
     }
 
     private func confirmAdd() {
-        self.replacementError = nil
+        self.saveError = nil
         if self.shoppingListViewModel.needsReviewBeforeAddingRecipeIngredients() {
-            self.showsCurrentList = true
-            return
-        }
-
-        self.keepAndAdd()
-    }
-
-    private func keepAndAdd(removing removed: [PersistedShoppingListItem] = []) {
-        for item in removed {
-            self.shoppingListViewModel.deleteItem(item)
-        }
-        self.shoppingListViewModel.addIngredientsFromRecipe(
-            self.uncheckedItems,
-            sourceRecipeId: self.recipeId
-        )
-        self.finishAddition()
-    }
-
-    private func clearAndAdd() async {
-        self.isReplacing = true
-        let succeeded = await self.shoppingListViewModel.replaceListWithIngredientsFromRecipe(
-            self.uncheckedItems,
-            sourceRecipeId: self.recipeId
-        )
-        self.isReplacing = false
-
-        if succeeded {
-            self.finishAddition()
+            self.review = ShoppingListOrigin.groups(of: self.shoppingListViewModel.items)
         } else {
-            self
-                .replacementError =
-                String(localized: "Could not replace the shopping list. Your existing items were kept.")
+            self.add(removing: [])
+        }
+    }
+
+    private func add(removing ids: [String]) {
+        guard !self.isSaving else { return }
+        self.isSaving = true
+        self.saveError = nil
+        Task {
+            let saved = await self.shoppingListViewModel.addIngredientsFromRecipe(
+                self.uncheckedItems, sourceRecipeId: self.recipeId, removing: ids
+            )
+            if saved {
+                self.finishAddition()
+            } else {
+                self.isSaving = false
+                self.saveError = String(localized: "Couldn’t confirm the update. Check your list and try again.")
+            }
         }
     }
 

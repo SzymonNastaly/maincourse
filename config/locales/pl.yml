@@ -163,7 +163,6 @@ pl:
     to_buy_in_html: Do kupienia w %{name} — %{number}
     add_item: Dodaj pozycję
     add: Dodaj
-    to_buy: Do kupienia
     nothing_to_buy: Wszystko już kupione.
     already_got: Już kupione
     checked_items_hint: Odhaczone pozycje znikają po godzinie od zaznaczenia.
@@ -183,10 +182,11 @@ pl:
     staples_hint: Podstawowe produkty są domyślnie odznaczone. Zaznacz wszystko, czego potrzebujesz.
     add_named_item: Dodaj %{name}
     add_count_html: Dodaj %{number}
-    fresh_list: Zacząć nową listę zakupów?
-    fresh_list_hint: Niektóre pozycje są tu od ponad 36 godzin. Wyczyścić całą listę przed dodaniem tych składników?
-    keep_and_add: Zachowaj i dodaj
-    clear_and_add: Wyczyść i dodaj
+    back: Wstecz
+    remove_count_html: "Usuń %{number}"
+    still_to_buy: Do kupienia
+    by_hand: "Dodano ręcznie · %{date}"
+    undo: Cofnij
     importing: Importowanie…
     recipe_actions: Opcje przepisu
     open_recipe: Otwórz przepis
@@ -333,6 +333,7 @@ pl:
       type_item: Wpisz coś, aby dodać pozycję.
       list_cleared: Lista zakupów została wyczyszczona.
       item_unavailable: Tej pozycji nie ma już na liście.
+      list_update_failed: Nie udało się zaktualizować listy. Sprawdź składniki i spróbuj ponownie.
       nothing_selected: Nic nie wybrano.
       recipe_not_in_cookbook: Tego przepisu nie ma w tej książce kucharskiej.
       recipe_saved: Przepis został zapisany.

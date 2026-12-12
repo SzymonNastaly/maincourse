@@ -6,7 +6,7 @@ import { Controller } from "@hotwired/stimulus"
 //
 // Rows without a `data-base-amount` (e.g. "flaky sea salt") are left alone.
 export default class extends Controller {
-  static targets = ["quantity", "detail", "servings", "label", "decrement", "increment"]
+  static targets = ["quantity", "servings", "servingsInput", "label", "decrement", "increment"]
   static values = { baseServings: Number, servings: Number, locale: String, labels: Object, scaledLabel: String }
 
   static MIN = 1
@@ -55,15 +55,7 @@ export default class extends Controller {
       if (quantity !== null) element.textContent = quantity
     })
 
-    // The add-to-list dialog submits the quantities the user is actually cooking for.
-    this.detailTargets.forEach((element) => {
-      const quantity = this.#scaledQuantity(element.dataset, factor, "en")
-      const note = element.dataset.note || ""
-      element.value = [quantity, note].filter(Boolean).join(", ")
-
-      const preview = element.parentElement?.querySelector("[data-detail-preview]")
-      if (preview) preview.textContent = [this.#scaledQuantity(element.dataset, factor), note].filter(Boolean).join(", ")
-    })
+    if (this.hasServingsInputTarget) this.servingsInputTarget.value = this.servingsValue
   }
 
   #scaledQuantity(dataset, factor, locale = this.localeValue) {

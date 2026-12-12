@@ -97,15 +97,7 @@ There is no review-before-save step on web; you edit after the fact, like iOS.
 
 ## Live updates
 
-`Recipe` and `ShoppingListItem` both `broadcasts_refreshes_to :cookbook`, and
-the index views subscribe with `turbo_stream_from current_cookbook`. Turbo 8
-morph refreshes therefore cover two things at once with no polling and no
-custom JS:
-
-- an import that finishes in the background replaces its own spinner card
-- members of a shared cookbook see each other's changes
-
-Solid Cable is already configured; nothing else is needed.
+`Recipe` and `ShoppingListItem` broadcast refreshes to the cookbook. Subscribed pages update after imports and other members’ edits. An open [shopping review](shopping-list.md#adding-a-recipe) ignores refresh broadcasts to preserve the servings, selections and exact rows on screen.
 
 ## Stimulus controllers
 
@@ -116,16 +108,16 @@ Small and single-purpose. `app/javascript/controllers/`:
 | `drawer` | the mobile rail panel |
 | `dialog` / `dialog_opener` | `<dialog>` close/backdrop, and opening one by id from elsewhere |
 | `menu` | popovers — the per-recipe dots menu, the sort picker |
-| `portion_scaler` | scales ingredient quantities from the servings stepper; also rewrites the hidden fields in the add-to-list dialog so the list gets the scaled amounts |
+| `portion_scaler` | scales quantities on the page and in the dialog and submits the servings count |
 | `screen_wake_lock` | automatically keeps a visible recipe detail awake in supported secure browsers; releases on hide, navigation and Turbo caching, and reacquires when visible again. Browser denial or power-saving revocation is respected without a retry loop |
-| `list_review` | the add-to-shopping-list tick/untick step and old-list replacement confirmation |
+| `list_review` | selects ingredients and stages removals from the current list until confirmation |
 | `recipe_form` | dynamic ingredient/step rows, cover preview, unsaved-changes guard |
 | `auto_submit` | file pickers and toggles that submit on change |
 | `search_shortcut` | ⌘K / Ctrl-K |
 | `clipboard`, `dismissable` | invite link copy, flash dismissal |
 
 `portion_scaler`'s number formatting deliberately mirrors
-`RecipesHelper#format_amount` (including the unicode fraction table) so server
+`Ingredient#quantity_text` (including the unicode fraction table) so server
 and client render the same string.
 
 ## Payments
