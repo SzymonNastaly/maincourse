@@ -163,7 +163,6 @@ pl:
     to_buy_in_html: Do kupienia w %{name} — %{number}
     add_item: Dodaj pozycję
     add: Dodaj
-    to_buy: Do kupienia
     nothing_to_buy: Wszystko już kupione.
     already_got: Już kupione
     checked_items_hint: Odhaczone pozycje znikają po godzinie od zaznaczenia.

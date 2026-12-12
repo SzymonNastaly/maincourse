@@ -163,7 +163,6 @@ en:
     to_buy_in_html: "%{number} to buy in %{name}"
     add_item: Add an item
     add: Add
-    to_buy: To buy
     nothing_to_buy: Nothing left to buy.
     already_got: Already got
     checked_items_hint: Ticked items disappear an hour after you tick them.

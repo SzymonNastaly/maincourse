@@ -163,7 +163,6 @@ de:
     to_buy_in_html: "%{number} zu kaufen in %{name}"
     add_item: Eintrag hinzufügen
     add: Hinzufügen
-    to_buy: Zu kaufen
     nothing_to_buy: Nichts mehr zu kaufen.
     already_got: Schon besorgt
     checked_items_hint: Abgehakte Einträge verschwinden eine Stunde nach dem Abhaken.

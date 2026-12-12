@@ -47,7 +47,7 @@
         </button>
       </div>
       <div class="max-h-[46dvh] overflow-y-auto px-5 pb-2">
-        <% shopping_list.reverse.group_by { |item| item.source_recipe || item.created_at.to_date }.each do |source, items| %>
+        <% shopping_list.reverse.group_by { |item| item.visible_source_recipe || item.created_at.to_date }.each do |source, items| %>
           <div class="border-b border-line py-3 last:border-0" data-list-review-target="group">
             <div class="flex items-center justify-between gap-3">
               <% title = source.is_a?(Recipe) ? source.name : t("web.by_hand", date: l(source, format: :short)) %>

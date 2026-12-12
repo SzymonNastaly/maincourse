@@ -41,6 +41,10 @@ class ShoppingListItem < ApplicationRecord
     [ details.presence, name ].compact.join(" ").squish
   end
 
+  def visible_source_recipe
+    source_recipe if source_recipe&.cookbook_id == cookbook_id
+  end
+
   # Collects the enrichment jobs of every item saved in the block into one job
   # (one LLM call) instead of one per item.
   def self.batching_enrichment

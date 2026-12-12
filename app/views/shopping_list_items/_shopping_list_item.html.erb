@@ -1,0 +1,25 @@
+<% item = shopping_list_item %>
+<% done = item.checked_at.present? %>
+<div class="flex items-center border-b border-line" data-testid="shopping-item">
+  <%= button_to toggle_shopping_list_item_path(item), method: :patch, form_class: "min-w-0 grow",
+                class: "flex min-h-12 w-full items-center gap-3 py-2 text-left select-none hover:bg-sunken",
+                aria: { pressed: done }, data: { testid: "toggle-item-#{item.id}" } do %>
+    <span class="flex size-5 shrink-0 items-center justify-center rounded-full <%= done ? "bg-accent" : "border-[1.5px] border-hairline" %>">
+      <%= icon "check", size: 12, stroke: 3, class: "text-white" if done %>
+    </span>
+    <span class="min-w-0 grow wrap-anywhere sm:flex sm:items-baseline sm:justify-between sm:gap-4">
+      <span class="text-[14px] <%= done ? "text-body line-through" : "text-ink" %>">
+        <span class="font-medium"><%= item.name %></span>
+        <% if item.details.present? %><span class="ml-1 text-[13px] text-body"><%= item.details %></span><% end %>
+      </span>
+      <% if (recipe = item.visible_source_recipe) %>
+        <span class="block text-[12px] text-body sm:max-w-[45%] sm:text-right"><%= recipe.name %></span>
+      <% end %>
+    </span>
+  <% end %>
+  <%= button_to shopping_list_item_path(item), method: :delete, form_class: "shrink-0",
+                class: "flex size-11 items-center justify-center text-muted hover:text-danger",
+                aria: { label: t("web.remove_item", name: item.name) } do %>
+    <%= icon "x", size: 15, stroke: 2 %>
+  <% end %>
+</div>
