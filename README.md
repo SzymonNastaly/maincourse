@@ -1,18 +1,12 @@
 # MainCourse
 
-**Every recipe you love. In one place.**
+Save recipes from a link, a video or a photo. Find them again on iPhone, iPad and the web, adjust servings and make a shopping list.
 
-MainCourse is a recipe manager with iPhone/iPad clients and a native Android
-client in development. Save recipes from websites, Instagram, TikTok, YouTube,
-or photos of cookbook pages — then plan your week and turn it into a single
-shopping list grouped by aisle.
+[What’s new](CHANGELOG.md) · [Website](https://getmaincourse.com) · [Open the app](https://app.getmaincourse.com)
 
 <p align="center">
-  <img src="docs/images/hero-devices.png" alt="MainCourse on iPad and iPhone" width="600" />
+  <img src="docs/images/hero-devices.webp" alt="MainCourse on iPad and iPhone" width="600" />
 </p>
-
-Landing page: [getmaincourse.com](https://getmaincourse.com)
-
 
 ## What it does
 
@@ -28,15 +22,9 @@ Landing page: [getmaincourse.com](https://getmaincourse.com)
   <img src="docs/images/takephoto.webp" alt="Capturing a handwritten recipe with the iPhone camera" width="175" />
 </p>
 
-### Weekly plan and shopping list
-Drop recipes onto any day of the week and see your meals laid out in a clean calendar. Rearrange, repeat, or swap dishes in seconds.
-MainCourse turns your meal plan into a single, consolidated shopping list
-<p align="center">
-  <img src="docs/images/mealplan.webp" alt="Weekly meal plan view" width="240" />
-  <img src="docs/images/shoppinglist.webp" alt="Shopping list grouped by aisle" width="240" />
-</p>
+### Shopping lists
 
-
+Choose the ingredients you need. If the list still contains groceries from an earlier recipe, you can remove them together. Items someone adds while you’re deciding stay on the shared list.
 
 ## Architecture
 
@@ -50,7 +38,7 @@ MainCourse has a shared Rails backend and three client surfaces:
 
 The app was originally called Hauptgang, so `hauptgang` still appears throughout the codebase — directory names, Swift module and target names, and the Rails app module. Only the user-facing branding changed.
 
-See [`architecture.md`](architecture.md) for a deeper look at how the pieces fit together, and [`written_proposal.md`](written_proposal.md) for the original project proposal. Feature-area guides live in [`docs/`](docs/).
+See the [original proposal](written_proposal.md) and [feature guides](docs/).
 
 
 ## Development

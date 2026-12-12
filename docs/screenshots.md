@@ -154,7 +154,7 @@ screenshots/output/
   raw/ios/en-US/ipad/recipe-detail.png
   rendered/framed/ios/en-US/iphone/recipe-detail.png
   rendered/app-store/ios/en-US/iphone/02-recipe-detail.png
-  rendered/social/ios/en-US/iphone/03-shopping-review.png
+  rendered/social/ios/en-US/iphone/04-shopping-review.png
   rendered/website/ios/en-US/both/01-recipe-library.png
   metadata/<preset>/ios/en-US/<device>/ # Render provenance and measured HTML layouts
   runs/<run-id>/                   # Resolved ASC plans, logs, capture manifest
@@ -177,10 +177,7 @@ are the repository's bundled IBM Plex Sans files. Text changes need only `render
 Individual transparent frames are useful directly on the website; the `website`
 preset generates an overlapping iPhone/iPad composite on the brand canvas.
 
-All feature panels use one large, concrete `headline` close to the device, with
-no subtitle. Social/story templates retain a MainCourse header with the shared
-transparent cookbook logo on its left. The App Store template has only the
-feature headline and device.
+Use a short `store` label in each locale’s copy file for the App Store. Keep the full device visible below one line of type. Social and story panels use the longer `headline`. The catalog sets the order. When renumbering panels, render into a clean output directory so old filenames cannot be uploaded alongside the new ones.
 
 The initial presets are App Store device-size canvases, 1080×1350 social feed,
 1080×1920 stories, and a 2400×1800 website composite. App Store iPhone output uses
@@ -240,14 +237,4 @@ to English assets or copy for an unsupported locale.
 
 ## Checks
 
-```sh
-python3 -m unittest discover -s test/screenshots -p '*_test.py'
-bin/rails test test/services/screenshots_seed_test.rb
-bin/ios-build
-```
-
-The tooling tests run in `bin/ci`. Actual simulator capture is an explicit local
-task: it needs Xcode, the pinned runtime, AXe, ASC, and the built app. To debug a
-failed capture, inspect its run manifest/backend log and resolved plans, then
-use AXe with that run's simulator UUID. Never target the ambiguous `booted` alias
-when multiple simulators are running.
+Capture and render both devices for each locale. Check the source hashes, image dimensions, headline fit and order in the gallery before upload. Verify each delivered file against the local PNG. Local CI does not run the simulator or render artwork.

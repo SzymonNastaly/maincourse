@@ -1,7 +1,7 @@
 {
-  "recipe-library": {"headline": "All your recipes in one place"},
-  "recipe-detail": {"headline": "Ingredients and steps together"},
-  "shopping-review": {"headline": "Choose ingredients for your shopping list"},
-  "shopping-list": {"headline": "Check off your shopping list"},
-  "recipe-import": {"headline": "Save recipes from links and photos"}
+  "recipe-library": {"headline": "All your recipes in one place", "store": "Your cookbook"},
+  "recipe-detail": {"headline": "Ingredients and steps together", "store": "Adjust servings"},
+  "recipe-import": {"headline": "Save recipes from links and photos", "store": "Import recipes"},
+  "shopping-review": {"headline": "Choose ingredients for your shopping list", "store": "Pick ingredients"},
+  "shopping-list": {"headline": "Check off your shopping list", "store": "Shop by aisle"}
 }
