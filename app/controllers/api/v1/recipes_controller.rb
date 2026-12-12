@@ -64,10 +64,7 @@ module Api
 
         attrs = recipe_params
         target_cookbook_id = attrs.delete(:cookbook_id)
-        ingredients_strings = attrs.delete(:ingredients)
-
-        outcome = update_recipe_transactionally(attrs, target_cookbook_id, ingredients_strings)
-        render_update_outcome(outcome, ingredients_strings)
+        render_update_outcome(update_recipe_transactionally(attrs, target_cookbook_id))
       end
 
       def destroy
@@ -272,7 +269,7 @@ module Api
         false
       end
 
-      def update_recipe_transactionally(attrs, target_cookbook_id, ingredients_strings)
+      def update_recipe_transactionally(attrs, target_cookbook_id)
         @recipe = current_cookbook.recipes.find_by(id: params[:id])
         return :not_found unless @recipe
 
@@ -294,7 +291,6 @@ module Api
             raise ActiveRecord::Rollback
           end
 
-          @recipe.replace_ingredients_from_strings(ingredients_strings) if ingredients_strings
           move_recipe_if_needed(target_cookbook)
         end
 
@@ -320,7 +316,7 @@ module Api
         current_user.cookbooks.find_by(id: target_cookbook_id) || :unavailable
       end
 
-      def render_update_outcome(outcome, ingredients_strings)
+      def render_update_outcome(outcome)
         case outcome
         when :not_found
           render_api_error "not_found", error: "Recipe not found", status: :not_found
@@ -329,7 +325,6 @@ module Api
         when :invalid
           render_validation_errors(@recipe)
         else
-          ParseRecipeIngredientsJob.perform_later(@recipe.id) if ingredients_strings
           render json: recipe_detail_json(@recipe.reload)
         end
       end

@@ -375,10 +375,12 @@ class Api::V1::RecipesControllerTest < ActionDispatch::IntegrationTest
     recipe = @cookbook.recipes.create!(user: @user, name: "Old", instructions: [ "b" ], notes: "old")
     recipe.update!(ingredient_lines: [ "a" ])
 
-    patch api_v1_recipe_url(recipe),
-      params: { name: "New", ingredients: [ "x", "", "y" ], instructions: [ "z", "" ], notes: "new", prep_time: 10, cook_time: 20, servings: 4 },
-      headers: @auth_headers,
-      as: :json
+    assert_enqueued_jobs 1, only: ParseRecipeIngredientsJob do
+      patch api_v1_recipe_url(recipe),
+        params: { name: "New", ingredients: [ "x", "", "y" ], instructions: [ "z", "" ], notes: "new", prep_time: 10, cook_time: 20, servings: 4 },
+        headers: @auth_headers,
+        as: :json
+    end
 
     assert_response :success
     json = response.parsed_body
