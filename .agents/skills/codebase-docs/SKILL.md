@@ -48,7 +48,7 @@ Create or update a doc when:
 ## Writing Style
 
 - **Flat structure**: files live directly in `docs/`, no subdirectories
-- **Descriptive filenames**: `recipe-import-corpus.md`, `sqlite-multi-database.md`, not `guide-1.md`
+- **Descriptive filenames**: `shopping-list.md`, `sqlite-backups-litestream.md`, not `guide-1.md`
 - **Permanent facts over snapshots**: describe how things work, not what the current numbers are
 - **Grep-friendly**: use concrete terms, system names, file paths, and command names so agents can find docs via search
 - **Concise**: respect the reader's time. No filler introductions. Start with what it is and how to use it.

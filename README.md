@@ -78,16 +78,14 @@ API. Android closed-test releases use the guarded workflow in
 bin/ci             # full CI suite: style, security, tests
 bin/rubocop -a     # auto-fix Ruby style
 bin/rails test     # Rails tests
-bin/ios-test       # iOS tests (auto-finds simulator, macOS only)
+bin/ios-test       # iOS tests (uses the Mac from Linux)
 bin/android-build  # Android debug APK
 bin/android-test   # Android JVM tests and lint
 bin/android-test --device  # Also run Compose tests on a running emulator/device
 ```
 
-`bin/ci` runs rubocop, brakeman, bundler-audit, importmap audit, iOS linting, Rails tests, system tests, and seed verification.
+See [config/ci.rb](config/ci.rb) for the checks run by `bin/ci`. Run iOS tests separately with `bin/ios-test`.
 Android has a separate GitHub Actions workflow for builds, lint, and emulator tests.
-
-A regression test suite for recipe extractors using cached HTML snapshots is documented in [`docs/recipe-import-corpus.md`](docs/recipe-import-corpus.md) — see the `recipe_corpus:*` rake tasks.
 
 ## Deployment
 

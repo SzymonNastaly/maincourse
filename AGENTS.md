@@ -38,7 +38,7 @@ bin/dev                      # Start development server
 # Quality Checks
 bin/ci                       # Run full CI suite (style, security, tests)
 bin/rubocop -a               # Auto-fix Ruby style issues
-bin/ios-test                 # Run iOS tests (auto-finds simulator, macOS only)
+bin/ios-test                 # Run iOS tests (uses the Mac from Linux)
 bin/logs                     # Attach lazyjournal to production (host from config/deploy.yml)
 
 # Standard Rails commands for database, testing, etc. work as expected
@@ -55,8 +55,6 @@ Never pipe `bin/ci` straight into `tail`/`head` — the pipeline reports *that*
 command's exit status, so a failed suite looks like it passed. If you do pipe,
 `set -o pipefail` first. `bin/ci` also ends with a red "Continuous Integration
 failed" line, so grep for it rather than trusting the last few lines.
-
-**Recipe Import Corpus:** Opt-in regression harness for recipe extractors using cached HTML snapshots (`bin/rails recipe_corpus:evaluate`). See `docs/recipe-import-corpus.md` for usage and `recipe_corpus:*` rake tasks.
 
 ## On the dev box
 
