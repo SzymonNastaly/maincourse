@@ -20,6 +20,11 @@ class ShoppingList::RecipeItemsTest < ActiveSupport::TestCase
     ], entries.map { |entry| [ entry.name, entry.details, entry.staple ] }
   end
 
+  test "keeps the original line when parsing would drop an informal quantity" do
+    @recipe.ingredients.last.update!(raw: "A handful of basil", name: "basil", note: nil)
+    assert_equal "A handful of basil", ShoppingList::RecipeItems.for(@recipe).last.name
+  end
+
   test "scales amounts from the recipe's servings" do
     entries = ShoppingList::RecipeItems.for(@recipe, servings: 6)
 

@@ -13,7 +13,7 @@ module ShoppingList
       recipe.ingredients.map do |ingredient|
         Entry.new(
           ingredient:,
-          name: ingredient.name.presence || ingredient.raw,
+          name: ingredient.display_name,
           details: [ ingredient.quantity_text(locale: :en, scale:).presence, ingredient.note.presence ].compact.join(", "),
           staple: !Policy.default_included?(ingredient.canonical_name)
         )

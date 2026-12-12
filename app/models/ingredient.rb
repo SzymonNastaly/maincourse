@@ -29,6 +29,14 @@ class Ingredient < ApplicationRecord
     amount.present? || unit.present?
   end
 
+  # With no separate quantity or note, shortening "a handful of basil" to
+  # "basil" would lose the only measure we have.
+  def display_name
+    return raw unless parsed? || note.present?
+
+    name.presence || raw
+  end
+
   def needs_enrichment?
     enrichment_version != Llm::IngredientInstructions::VERSION || canonical_name.blank? || category.blank?
   end

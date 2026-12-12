@@ -6,7 +6,6 @@
        data-unit="<%= ingredient.unit %>"><%= format_quantity(ingredient) %></div>
 
   <div class="text-[12.5px] leading-[1.4] text-ink md:text-[13px]">
-    <%# Unparsed rows have no structured name yet; fall back to the raw string. %>
-    <%= ingredient.name.presence || ingredient.raw %><%= ", #{ingredient.note}" if ingredient.note.present? %>
+    <%= ingredient.display_name %><%= ", #{ingredient.note}" if ingredient.note.present? %>
   </div>
 </div>

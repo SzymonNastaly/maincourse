@@ -95,7 +95,7 @@ class ShoppingListItem < ApplicationRecord
     return nil if source_recipe.nil?
 
     source_recipe.ingredients
-      .where("lower(name) = lower(?)", name.to_s.strip)
+      .where("lower(name) = lower(:item) OR lower(raw) = lower(:item)", item: name.to_s.strip)
       .detect { |ingredient| !ingredient.needs_enrichment? }
   end
 
