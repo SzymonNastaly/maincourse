@@ -1,16 +1,12 @@
 import Foundation
 
-/// What the home-screen widgets show, as the app last saw it. The app owns
-/// `shopping.json` and `recipes.json`; the widget owns `widget-checks.json`.
-/// Each file has one writer, so the two processes never race on a file.
+/// The app publishes snapshots in the app group. Widgets only read them.
 enum WidgetShared {
     static let appGroup = "group.app.hauptgang.shared"
 
     enum Kind {
         static let shoppingList = "app.hauptgang.widget.shopping-list"
-        static let shoppingGlance = "app.hauptgang.widget.shopping-glance"
         static let rediscover = "app.hauptgang.widget.rediscover"
-        static let recentlySaved = "app.hauptgang.widget.recently-saved"
     }
 
     static var directory: URL? {
@@ -66,35 +62,9 @@ struct WidgetShoppingList: Codable, Sendable {
 
     var cookbookId: Int?
     var cookbookName: String?
-    var publishedAt: Date
     var items: [Item]
 
-    static let empty = WidgetShoppingList(cookbookId: nil, cookbookName: nil, publishedAt: .distantPast, items: [])
-}
-
-/// A tap on a widget checkbox. The widget only appends; the app applies the
-/// marks newer than its own watermark, so replaying the file is harmless.
-struct WidgetCheckMark: Codable, Hashable, Sendable {
-    static let file = "widget-checks.json"
-
-    let clientId: String
-    let checked: Bool
-    let at: Date
-}
-
-extension WidgetShoppingList {
-    /// Items with the widget's own marks applied. A mark older than the app's
-    /// last publish is already folded into `items`, so it no longer counts.
-    func applying(_ marks: [WidgetCheckMark]) -> [(item: Item, isChecked: Bool)] {
-        var latest: [String: WidgetCheckMark] = [:]
-        for mark in marks where mark.at > self.publishedAt {
-            if let current = latest[mark.clientId], current.at > mark.at {
-                continue
-            }
-            latest[mark.clientId] = mark
-        }
-        return self.items.map { ($0, latest[$0.clientId]?.checked ?? false) }
-    }
+    static let empty = WidgetShoppingList(cookbookId: nil, cookbookName: nil, items: [])
 }
 
 /// Saved recipes the widgets can surface, with thumbnails copied into the group.
@@ -110,13 +80,10 @@ struct WidgetRecipes: Codable, Sendable {
     }
 
     var cookbookId: Int?
-    var publishedAt: Date
-    /// Newest first.
-    var recentlySaved: [Recipe]
-    /// Recipes worth another look: saved a while ago, cooked from rarely.
+    /// Recipes worth another look: prefer those saved at least two weeks ago.
     var rediscover: [Recipe]
 
-    static let empty = WidgetRecipes(cookbookId: nil, publishedAt: .distantPast, recentlySaved: [], rediscover: [])
+    static let empty = WidgetRecipes(cookbookId: nil, rediscover: [])
 }
 
 /// Where a widget tap lands in the app.

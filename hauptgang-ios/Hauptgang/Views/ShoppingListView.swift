@@ -53,13 +53,38 @@ struct ShoppingListView: View {
     }
 
     private var screenContent: some View {
-        Group {
-            if self.viewModel.items.isEmpty {
-                self.emptyState
-            } else {
-                self.gridView
+        ScrollView {
+            VStack(spacing: 0) {
+                // Keep the same text field focused when the first item replaces the empty state.
+                ShoppingAddItemBar(viewModel: self.viewModel, text: self.$addItemText)
+
+                if self.viewModel.items.isEmpty {
+                    self.emptyState
+                } else {
+                    ShoppingListSectionsContent(
+                        uncheckedItems: self.displayUncheckedItems,
+                        checkedItems: self.displayCheckedItems,
+                        checkedSectionExpanded: self.$checkedSectionExpanded,
+                        groupsByAisle: true
+                    ) {
+                        self.removeAllButton
+                    }
+                    .padding(.horizontal, Theme.Spacing.lg)
+                    .padding(.bottom, Theme.Spacing.lg)
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                UIApplication.shared.sendAction(
+                    #selector(UIResponder.resignFirstResponder),
+                    to: nil,
+                    from: nil,
+                    for: nil
+                )
             }
         }
+        .scrollDismissesKeyboard(.immediately)
+        .readableContentWidth()
         .refreshable {
             await self.networkMonitor.refreshStatus()
             await self.viewModel.refresh()
@@ -119,36 +144,6 @@ struct ShoppingListView: View {
         Task {
             await self.session.switchCookbook(cookbook)
         }
-    }
-
-    private var gridView: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                ShoppingAddItemBar(viewModel: self.viewModel, text: self.$addItemText)
-
-                ShoppingListSectionsContent(
-                    uncheckedItems: self.displayUncheckedItems,
-                    checkedItems: self.displayCheckedItems,
-                    checkedSectionExpanded: self.$checkedSectionExpanded,
-                    groupsByAisle: true
-                ) {
-                    self.removeAllButton
-                }
-                .padding(.horizontal, Theme.Spacing.lg)
-                .padding(.bottom, Theme.Spacing.lg)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture {
-                UIApplication.shared.sendAction(
-                    #selector(UIResponder.resignFirstResponder),
-                    to: nil,
-                    from: nil,
-                    for: nil
-                )
-            }
-        }
-        .scrollDismissesKeyboard(.immediately)
-        .readableContentWidth()
     }
 
     @ViewBuilder
@@ -221,37 +216,16 @@ struct ShoppingListView: View {
     }
 
     private var emptyState: some View {
-        ScrollView {
-            VStack(spacing: Theme.Spacing.md) {
-                ShoppingAddItemBar(viewModel: self.viewModel, text: self.$addItemText)
-
-                Spacer()
-
-                Text("Your shopping list is empty")
-                    .font(.headline)
-                    .foregroundStyle(Color.mcInk)
-
-                Text("Add items from a recipe or type your own")
-                    .font(.subheadline)
-                    .foregroundStyle(Color.mcBody)
-                    .multilineTextAlignment(.center)
-
-                Spacer()
-            }
-            .frame(maxWidth: .infinity)
-            .frame(minHeight: UIScreen.main.bounds.height * 0.5)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                UIApplication.shared.sendAction(
-                    #selector(UIResponder.resignFirstResponder),
-                    to: nil,
-                    from: nil,
-                    for: nil
-                )
-            }
+        VStack(spacing: Theme.Spacing.md) {
+            Text("Your shopping list is empty")
+                .font(.headline)
+                .foregroundStyle(Color.mcInk)
+            Text("Add items from a recipe or type your own")
+                .font(.subheadline)
+                .foregroundStyle(Color.mcBody)
+                .multilineTextAlignment(.center)
         }
-        .scrollDismissesKeyboard(.immediately)
-        .readableContentWidth()
+        .frame(maxWidth: .infinity, minHeight: UIScreen.main.bounds.height * 0.4)
     }
 }
 
