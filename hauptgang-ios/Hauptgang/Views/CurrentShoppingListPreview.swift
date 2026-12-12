@@ -17,10 +17,14 @@ struct ShoppingListOrigin: Identifiable, Hashable {
         }
     }
 
-    struct Item: Identifiable, Hashable {
+    struct Item: Hashable {
         let id: String
-        let name: String
-        let details: String?
+        let label: String
+
+        init(_ item: PersistedShoppingListItem) {
+            self.id = item.clientId
+            self.label = [item.name, item.details].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+        }
     }
 
     let source: Source
@@ -46,7 +50,7 @@ struct ShoppingListOrigin: Identifiable, Hashable {
             ShoppingListOrigin(
                 source: source,
                 addedAt: members.map(\.createdAt).max() ?? .distantPast,
-                items: members.map { Item(id: $0.clientId, name: $0.name, details: $0.details) }
+                items: members.map(Item.init)
             )
         }
         // Equal times are rare but real (a recipe and a manual item from one sync);
@@ -219,11 +223,11 @@ private struct OriginCard: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(self.isRemoving ? Color.mcBody : Color.mcInk)
                         .strikethrough(self.isRemoving, color: Color.mcBody)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     self.subtitle
                         .font(.footnote)
                         .foregroundStyle(self.isRemoving ? Color.mcDanger : Color.mcBody)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
 
@@ -233,7 +237,8 @@ private struct OriginCard: View {
                     Text(self.isRemoving ? "Undo" : "Remove")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(self.isRemoving ? Color.mcAccent : Color.mcDanger)
-                        .padding(.horizontal, 12)
+                        .frame(minWidth: 56)
+                        .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(
                             self.isRemoving ? Color.mcAccentTint : Color.mcDangerTint,
@@ -242,19 +247,16 @@ private struct OriginCard: View {
                         .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
+                .fixedSize()
                 .accessibilityHint(self
                     .isRemoving ? "" : String(localized: "Removes this group when you add the recipe"))
             }
 
-            if !self.isRemoving {
-                WordFlowLayout(wordSpacing: 6, lineSpacing: 6) {
-                    ForEach(self.group.items) { item in
-                        ItemChip(item: item)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                .transition(.opacity)
-            }
+            Text(verbatim: self.group.items.map(\.label).joined(separator: " · "))
+                .font(.subheadline)
+                .foregroundStyle(Color.mcBody)
+                .strikethrough(self.isRemoving)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(Theme.Spacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -264,26 +266,6 @@ private struct OriginCard: View {
                 .stroke(Color.mcHairline, lineWidth: 1)
         }
         .accessibilityElement(children: .contain)
-    }
-}
-
-private struct ItemChip: View {
-    let item: ShoppingListOrigin.Item
-
-    private var label: Text {
-        let name = Text(verbatim: self.item.name).foregroundStyle(Color.mcInk)
-        guard let details = self.item.details?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !details.isEmpty else { return name }
-        return name + Text(verbatim: " \(details)").foregroundStyle(Color.mcBody)
-    }
-
-    var body: some View {
-        self.label
-            .font(.subheadline)
-            .lineLimit(2)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Color.mcSunken, in: .rect(cornerRadius: Theme.Radius.control))
     }
 }
 

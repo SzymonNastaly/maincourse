@@ -73,7 +73,10 @@
     <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-4">
       <button type="button" class="mc-btn mc-btn-quiet max-sm:px-2" data-action="list-review#back">
         <span data-list-review-target="cancel"><%= t("web.cancel") %></span>
-        <span hidden data-list-review-target="back"><%= t("web.back") %></span>
+        <span hidden data-list-review-target="back">
+          <span class="sm:hidden"><%= icon "arrow-left", size: 18, stroke: 2 %></span>
+          <span class="max-sm:sr-only"><%= t("web.back") %></span>
+        </span>
       </button>
       <button type="submit" class="mc-btn mc-btn-primary max-sm:px-2 disabled:opacity-50" data-list-review-target="submit"
               data-testid="confirm-add-to-list">
