@@ -22,8 +22,8 @@
   "screens": {
     "recipe-library": {"plan": "library", "order": 1},
     "recipe-detail": {"plan": "detail", "order": 2},
-    "shopping-review": {"plan": "shopping-review", "order": 3},
-    "shopping-list": {"plan": "shopping-list", "order": 4},
-    "recipe-import": {"plan": "import", "order": 5}
+    "recipe-import": {"plan": "import", "order": 3},
+    "shopping-review": {"plan": "shopping-review", "order": 4},
+    "shopping-list": {"plan": "shopping-list", "order": 5}
   }
 }

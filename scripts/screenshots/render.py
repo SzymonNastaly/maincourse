@@ -54,6 +54,7 @@ def render_artwork(args, catalog, devices, screens):
     if args.preset == "website" and set(devices) != {"iphone", "ipad"}:
         raise ValueError("The website composition uses both devices; pass --devices iphone,ipad.")
     # Validate every input before starting a batch. Never fall back to another locale/device.
+    headline = "store" if args.preset == "app-store" else "headline"
     sources = {}
     for device in devices:
         for screen in screens:
@@ -64,8 +65,8 @@ def render_artwork(args, catalog, devices, screens):
             sources[device, screen] = raw
             if screen not in copy:
                 raise ValueError(f"Missing {args.locale} marketing copy for {screen}")
-            if not copy[screen].get("headline"):
-                raise ValueError(f"Missing feature headline for {screen}")
+            if not copy[screen].get(headline):
+                raise ValueError(f"Missing {headline} copy for {screen}")
 
     work = OUTPUT / "runs" / ("render-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f"))
     frames = {}
@@ -116,6 +117,9 @@ def render_artwork(args, catalog, devices, screens):
             destination = OUTPUT / "rendered" / args.preset / args.platform / args.locale / device / f"{name}.png"
             variables = {**theme_variables(), **{k: html.escape(v) for k, v in copy[screen].items()},
                          "preset": args.preset, "device": device}
+            if args.preset == "app-store":
+                variables.update(feature=screen, locale=args.locale)
+                assets["font_semibold"] = str(ROOT / "app/assets/fonts/IBMPlexSans-600.woff2")
             config = {
                 "project": {"name": "MainCourse", "device": profile["frame"], "output_size": size},
                 "screenshots": {name: {"template": str(template), "frame": False,
